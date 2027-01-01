@@ -383,10 +383,10 @@ priv fn formula_tab_size(s: State) -> FormulaTabSize {
         let scale = std.num.min<f32>(1.0, std.num.min<f32>(sw, sh))
         let iw = std.num.max<f32>(1.0, nat_w * scale)
         let ih = std.num.max<f32>(1.0, nat_h * scale)
-        let cw = std.num.max<f32>(140.0, iw + 28.0)
-        FormulaTabSize { img_w: iw, img_h: ih, card_w: cw, card_h: 47.0 + ih }
+        let cw = std.num.max<f32>(148.0, iw + 28.0)
+        FormulaTabSize { img_w: iw, img_h: ih, card_w: cw, card_h: ih + 22.0 }
     } else {
-        FormulaTabSize { img_w: 0.0, img_h: 0.0, card_w: 184.0, card_h: 61.0 }
+        FormulaTabSize { img_w: 0.0, img_h: 0.0, card_w: 148.0, card_h: 42.0 }
     }
 }
 
@@ -432,15 +432,6 @@ priv fn draw_formula_tab(s: State, p: Palette, mut v: ui.View<Msg>) {
         radius: 2.0, shadow_blur: 22.0, shadow_dy: 8.0, shadow_alpha: 0.20
     })
     v.col("formula_tab", ui.Box { w: .Fixed { pt: tab.card_w }, h: .Fixed { pt: tab.card_h }, gap: 0.0, style: card_st }) { mut v =>
-        let head_st = v.style(ui.Style { bg: .Some(p.formula_ink), pad: pad_xy(10.0, 0.0) })
-        v.row("formula_head", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, align: .Center, gap: 8.0, style: head_st }) { mut v =>
-            v.text("formula_title", t(s.lang, .Formula), ink_style(mut v, mono_face(9.5, F_MONO_SEMI), p.formula_bg))
-            v.space()
-            if s.formula.status is .Pending {
-                v.text("formula_state", "...", ink_style(mut v, mono(9.5), p.formula_bg))
-            }
-        }
-        v.rect("formula_rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.formula_hairline) }) })
         if s.formula.image is .Some(pg) && tab.img_w > 0.0 {
             v.row("formula_body", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.image("formula_img", ui.Size { w: tab.img_w, h: tab.img_h }, pg.id)
@@ -453,7 +444,8 @@ priv fn draw_formula_tab(s: State, p: Palette, mut v: ui.View<Msg>) {
                 t(s.lang, .FormulaPending)
             }
             let mcol = if failed { p.formula_error } else { p.formula_muted }
-            let mst = ink_style(mut v, sans_face(12.0, F_MED), mcol)
+            let mfont = ui.Font { size_pt: 12.0, face: F_MED, align: ui.TextAlign.Center }
+            let mst = ink_style(mut v, mfont, mcol)
             v.col("formula_msgwrap", ui.Box {
                 w: .Fill, h: .Fill, align: .Center, justify: .Center
                 style: v.style(ui.Style { pad: pad_xy(10.0, 8.0) })

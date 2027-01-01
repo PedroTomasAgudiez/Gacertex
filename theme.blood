@@ -70,7 +70,6 @@ pub struct Palette {
     pub syn_brace: ui.Color
     // Live formula tab: a small paper slip (light even in Ink) with black TeX output.
     pub formula_bg: ui.Color
-    pub formula_ink: ui.Color
     pub formula_muted: ui.Color
     pub formula_hairline: ui.Color
     pub formula_error: ui.Color
@@ -102,7 +101,6 @@ pub fn palette(kind: ThemeKind) -> Palette {
             syn_comment: hex(0x8c8c8c)
             syn_brace: hex(0x7a7a7a)
             formula_bg: hex(0xffffff)
-            formula_ink: hex(0x000000)
             formula_muted: hex(0x767676)
             formula_hairline: hex(0xe8e8e8)
             formula_error: hex(0x9b2c1f)
@@ -128,7 +126,6 @@ pub fn palette(kind: ThemeKind) -> Palette {
             syn_comment: hex(0x7d7d7d)
             syn_brace: hex(0x8c8c8c)
             formula_bg: hex(0xf4f2ec)
-            formula_ink: hex(0x111111)
             formula_muted: hex(0x6a6a6a)
             formula_hairline: hex(0xd8d4ca)
             formula_error: hex(0x9b2c1f)

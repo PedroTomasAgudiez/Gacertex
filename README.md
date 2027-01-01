@@ -118,7 +118,7 @@ vista previa de fórmulas en vivo.
 - **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
   editor se desplaza para mantener visible el cursor. Si el cursor está dentro de una fórmula,
-  aparece la pestaña *Fórmula* con su prerrender; se oculta al salir de la fórmula, abrir el menú o
+  aparece una pestaña flotante con su prerrender; se oculta al salir de la fórmula, abrir el menú o
   perder el foco del editor.
 - **Vista previa**: `−` y `+` cambian el zoom en pasos del 15 % (hasta 400 %); con más del 100 %
   puedes arrastrar la página horizontalmente o usar un gesto horizontal del trackpad; hacer clic en
@@ -272,8 +272,8 @@ Open `examples/articulo.tex` from the home view, or run
   07 Engine · 08 Theme · 09 Language`.
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
-  caret visible. When the caret is inside a formula, the *Formula* tab appears with its prerender;
-  it hides when leaving the formula, opening the menu or blurring the editor.
+  caret visible. When the caret is inside a formula, a floating preview tab appears with its
+  prerender; it hides when leaving the formula, opening the menu or blurring the editor.
 - **Preview**: `−` and `+` change zoom in 15 % steps (up to 400 %); past 100 % you can drag the page
   horizontally or use a horizontal trackpad gesture; clicking the percentage resets to 100 % (fit
   to pane width). Raster resolution follows the zoom so text stays sharp. The *SyncTeX* button does
