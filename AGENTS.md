@@ -28,7 +28,7 @@ expands on hover, and recent documents with hover thumbnails.
 | `theme.blood` / `i18n.blood` | paper/ink palettes, type scale, syntax colors, formula slip colors, face slots; Spanish/English strings |
 | `latex_engine.blood` / `latex_log.blood` / `latex_templates.blood` / `settings.blood` | pure latexmk/SyncTeX args, log parser, bilingual templates, prefs codec |
 | `assets/fonts/` | bundled Inter Tight + JetBrains Mono (SIL OFL, licenses alongside) |
-| `assets/gacertex.ico` / `assets/gacertex.png` | multi-size Windows app icon and 512 px README header PNG (blackboard-bold `\mathbb{G}` on a paper tile), embedded through `package.blood` `windows` metadata |
+| `assets/gacertex.ico` / `assets/gacertex.png` / `assets/social-preview.png` | multi-size Windows app icon, 512 px README header PNG and 1280x640 GitHub social-preview card (blackboard-bold `\mathbb{G}` on a paper tile), embedded through `package.blood` `windows` metadata |
 
 ## Conventions
 
