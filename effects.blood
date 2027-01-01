@@ -406,12 +406,14 @@ priv fn export_pdf(mut s: State) needs { std.sys.Fs } {
 
 /// Executes queued side effects (dialogs, saves, opens, exports, thumbnails, rasterization).
 /// Returns true when visible state changed and the scene should be invalidated.
-pub fn run_effects(mut s: State, mut sh: ui.Window) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, ui.desktop.Host } {
+pub fn run_effects(mut s: State, mut sh: ui.Window, now_ns: u64) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, ui.desktop.Host } {
     let changed = false
     if s.garbage_image is .Some(id) {
         sh.release_image(id)
         s.garbage_image = .None
     }
+    for id in s.formula_garbage { sh.release_image(id) }
+    s.formula_garbage = []
     if s.applied_theme != s.theme {
         let native_theme = if s.theme is .Ink { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
         let _ = sh.set_theme(native_theme)
@@ -491,6 +493,8 @@ pub fn run_effects(mut s: State, mut sh: ui.Window) -> bool needs { std.sys.Fs, 
         s.outline = parse_outline(text)
         changed = true
     }
+    // Live formula preview: track the math span under the caret and its debounce timer.
+    if sync_formula_preview(mut s, now_ns) { changed = true }
     // SyncTeX forward search: caret line -> PDF page.
     if s.want_sync_forward {
         s.want_sync_forward = false

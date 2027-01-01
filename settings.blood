@@ -84,6 +84,7 @@ pub fn data_root() -> str needs { std.sys.Env } {
 pub fn build_root() -> str needs { std.sys.Env } { join_path(data_root(), "build") }
 pub fn thumbs_root() -> str needs { std.sys.Env } { join_path(data_root(), "thumbs") }
 pub fn fonts_cache_root() -> str needs { std.sys.Env } { join_path(data_root(), "fonts") }
+pub fn formula_root() -> str needs { std.sys.Env } { join_path(data_root(), "formula") }
 
 pub fn doc_build_dir(path: str) -> str needs { std.sys.Env } {
     join_path(build_root(), path_key(path))

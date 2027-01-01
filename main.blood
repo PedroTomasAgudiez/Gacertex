@@ -2,7 +2,7 @@
 /// low-level `ui.Scene` loop so side effects (dialogs, compile, PDF rasterization) run between frames.
 namespace gacertex
 
-priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.desktop.Host } {
+priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Threads, ui.desktop.Host } {
     let args = std.os.args()
     let shot_path = ""
     let shot_frames: u64 = 0u64
@@ -14,6 +14,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let flag_en = false
     let flag_compile = false
     let flag_outline = false
+    let flag_formula = false
     let hover_on = false
     let hover_x: f32 = 0.0
     let hover_y: f32 = 0.0
@@ -49,6 +50,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             flag_compile = true
         } else if a == "--outline" {
             flag_outline = true
+        } else if a == "--formula" {
+            flag_formula = true
         } else if a == "--zoom" && i + 1u64 < args.len() {
             zoom_flag = (std.num.parse_f64(args[i + 1u64]) ?? 100.0).to_f32()
             i += 1u64
@@ -73,7 +76,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     if open_path is .Some(p) { state.pending_open = .Some(p) }
     state.want_thumbs = state.screen is .Home
     // First effects pass: open a requested file and load recent-document thumbnails.
-    let _ = run_effects(mut state, mut sh)
+    let _ = run_effects(mut state, mut sh, std.time.wall_ns().to_u64())
     if flag_menu {
         state.sheet_open = true
         state.sheet_view = if flag_templates { .Templates } else { .Menu }
@@ -82,6 +85,13 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     if zoom_flag > 0.0 { state.preview.zoom = clamp_zoom(zoom_flag / 100.0) }
     if pan_flag > 0.0 { state.preview.pan_x = pan_flag }
     if flag_outline { state.outline_open = true }
+    if flag_formula && state.screen is .Edit {
+        if demo_formula_caret(state.doc.textdoc.text()) is .Some(off) {
+            state.editor.selection = ui.doc.Selection { anchor: off, caret: off }
+            state.editor.focused = true
+            state.reveal_caret = true
+        }
+    }
     if flag_compile && state.screen is .Edit && state.doc.path is .Some(_) {
         state.want_compile = true
     }
@@ -92,6 +102,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     scene.invalidate()
     let open = true
     let frames: u64 = 0u64
+    let shot_start_ns = std.time.wall_ns().to_u64()
+    let render_slot = render_slot_idle()
     while open {
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
         let n = sh.poll_window(12u64, mut into, mut scene, ui.OutlineText {}, true)
@@ -120,7 +132,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             scene.invalidate()
             changed = true
         }
-        if run_effects(mut state, mut sh) { changed = true }
+        if run_effects(mut state, mut sh, now_ns) { changed = true }
+        if poll_formula_render(mut render_slot, mut state, mut sh, now_ns) { changed = true }
         if state.want_focus_editor {
             state.want_focus_editor = false
             ui.dispatch_with(mut scene, mut state, Msg.FocusEditor, app_draw, app_on)
@@ -147,20 +160,34 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
                 kind = scene.step_host_with(state, mut sh, app_draw)
             }
         }
+        // Mirror the live editor scroll so the floating formula tab follows the formula row.
+        let scroll_now = scene.scroll_of(editor_scroll_id())
+        let scroll_moved = scroll_now > state.editor_scroll + 0.5 || scroll_now < state.editor_scroll - 0.5
+        if scroll_moved { state.editor_scroll = scroll_now }
+        if state.formula.active && scroll_moved {
+            scene.invalidate()
+            kind = scene.step_host_with(state, mut sh, app_draw)
+        }
         if !(kind is ui.engine.FrameKind.Idle) {
             let _ = sh.present(mut scene, kind, scene.wants_frame())
         }
         frames += 1u64
         if shot_frames > 0u64 && frames >= shot_frames {
-            let _ = sh.screenshot(shot_path)
-            break
+            // With --formula, give the background renderer time to finish before capturing.
+            let waiting = flag_formula && state.formula.status is .Pending
+            let elapsed = std.time.wall_ns().to_u64() - shot_start_ns
+            if !waiting || elapsed > 8_000_000_000u64 {
+                let _ = sh.screenshot(shot_path)
+                break
+            }
         }
     }
+    close_render_slot(move render_slot)
     0u8
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { ui.WindowHost, std.sys.Host, std.sys.Threads.Live, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         run_app()
     }
 }

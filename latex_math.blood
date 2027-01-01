@@ -1,0 +1,479 @@
+/// LaTeX math span detection and standalone formula document generation for the live formula
+/// preview tab. Pure functions over document text; no I/O.
+namespace gacertex
+
+@derive(Copy, Eq) pub enum MathEnv { None, Equation, Align, Gather, DisplayMath, Math }
+
+@derive(Copy, Eq) pub struct MathSpan {
+    /// Start of the opening delimiter (`$`, `$$`, `\(`, `\[` or `\begin`).
+    pub open_start: u64
+    /// First byte of the formula body (after the opening delimiter).
+    pub content_start: u64
+    /// Byte offset where the body ends (before the closing delimiter, or at the limit when open).
+    pub content_end: u64
+    /// End of the closing delimiter when closed; equals `content_end` when open.
+    pub close_end: u64
+    pub closed: bool
+    pub display: bool
+    pub env: MathEnv
+}
+
+@derive(Copy) priv struct EnvGroup { name_range: (u64, u64), end: u64 }
+@derive(Copy) priv struct EnvInfo { env: MathEnv, display: bool }
+
+pub fn MathEnv.code(e: MathEnv) -> str {
+    match e {
+        .None => "none"
+        .Equation => "eq"
+        .Align => "align"
+        .Gather => "gather"
+        .DisplayMath => "dmath"
+        .Math => "math"
+    }
+}
+
+priv fn is_math_letter(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 64u8
+}
+
+priv fn is_space(b: u8) -> bool { b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 }
+
+priv fn line_limit(text: str, from: u64) -> u64 {
+    let n = text.len()
+    let i = from
+    while i < n && text.byte(i) != 10u8 { i += 1u64 }
+    i
+}
+
+/// End of the paragraph containing `from`: the start of the next blank line, or end of text.
+priv fn paragraph_limit(text: str, from: u64) -> u64 {
+    let n = text.len()
+    let i = from
+    while i < n {
+        if text.byte(i) == 10u8 {
+            let j = skip_horizontal(text, i + 1u64)
+            if j < n && text.byte(j) == 10u8 { return i }
+        }
+        i += 1u64
+    }
+    n
+}
+
+priv fn skip_horizontal(text: str, from: u64) -> u64 {
+    let n = text.len()
+    let i = from
+    while i < n {
+        let b = text.byte(i)
+        if b == 32u8 || b == 9u8 || b == 13u8 { i += 1u64 } else { break }
+    }
+    i
+}
+
+priv fn trim_range_end(text: str, start: u64, end_in: u64) -> u64 {
+    let start_c = std.num.min<u64>(start, text.len())
+    let end = std.num.min<u64>(end_in, text.len())
+    let e = end
+    while e > start_c && is_space(text.byte(e - 1u64)) { e -= 1u64 }
+    e
+}
+
+priv fn trim_range_start(text: str, start_in: u64, end: u64) -> u64 {
+    let end_c = std.num.min<u64>(end, text.len())
+    let s = std.num.min<u64>(start_in, end_c)
+    while s < end_c && is_space(text.byte(s)) { s += 1u64 }
+    s
+}
+
+/// Trimmed body range of `span` in `text`; empty when `start == end`.
+pub fn math_span_body(text: str, sp: MathSpan) -> (u64, u64) {
+    let s = trim_range_start(text, sp.content_start, sp.content_end)
+    let e = trim_range_end(text, s, sp.content_end)
+    (s, e)
+}
+
+priv fn find_bytes(text: str, from: u64, needle: str) -> Option<u64> {
+    let n = text.len()
+    let m = needle.len()
+    if m == 0u64 || from + m > n { return .None }
+    let i = from
+    while i + m <= n {
+        if text[i..(i + m)] == needle { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn parse_env_group(text: str, at_in: u64) -> Option<EnvGroup> {
+    let n = text.len()
+    let at = skip_horizontal(text, at_in)
+    if at >= n || text.byte(at) != 123u8 { return .None }
+    let close = at + 1u64
+    while close < n && text.byte(close) != 125u8 && text.byte(close) != 10u8 { close += 1u64 }
+    if close >= n || text.byte(close) != 125u8 || close == at + 1u64 { return .None }
+    .Some(EnvGroup { name_range: (at + 1u64, close), end: close + 1u64 })
+}
+
+priv fn math_env_of(name: str) -> Option<EnvInfo> {
+    if name == "equation" || name == "equation*" {
+        return .Some(EnvInfo { env: .Equation, display: true })
+    }
+    if name == "align" || name == "align*" || name == "alignat" || name == "alignat*"
+        || name == "flalign" || name == "flalign*" || name == "eqnarray" || name == "eqnarray*" {
+        return .Some(EnvInfo { env: .Align, display: true })
+    }
+    if name == "gather" || name == "gather*" || name == "multline" || name == "multline*" {
+        return .Some(EnvInfo { env: .Gather, display: true })
+    }
+    if name == "displaymath" {
+        return .Some(EnvInfo { env: .DisplayMath, display: true })
+    }
+    if name == "math" {
+        return .Some(EnvInfo { env: .Math, display: false })
+    }
+    .None
+}
+
+/// Finds the matching `\end{name}` starting after `from`, tracking nested same-name envs.
+priv fn find_env_end(text: str, from: u64, name: str) -> Option<(u64, u64)> {
+    let n = text.len()
+    let depth: u64 = 1u64
+    let i = from
+    while i < n {
+        let c = text.byte(i)
+        if c == 37u8 {
+            i = line_limit(text, i)
+            continue
+        }
+        if c == 92u8 {
+            if i + 1u64 < n && is_math_letter(text.byte(i + 1u64)) {
+                let ws = i
+                let j = i + 2u64
+                while j < n && is_math_letter(text.byte(j)) { j += 1u64 }
+                let cmd = text[ws..j]
+                if cmd == "\\begin" || cmd == "\\end" {
+                    if parse_env_group(text, j) is .Some(grp) {
+                        let grp_name = text[grp.name_range.0..grp.name_range.1]
+                        if grp_name == name {
+                            if cmd == "\\begin" {
+                                depth += 1u64
+                            } else {
+                                depth -= 1u64
+                                if depth == 0u64 { return .Some((ws, grp.end)) }
+                            }
+                        }
+                        i = grp.end
+                        continue
+                    }
+                }
+                i = j
+                continue
+            }
+            i += if i + 1u64 < n { 2u64 } else { 1u64 }
+            continue
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Scans from `from` for a closing delimiter (already stopped at the line/paragraph limit).
+/// Returns `(content_end, close_end)`; when absent, both equal the limit.
+priv fn find_close(text: str, from: u64, lim: u64, close: str) -> (u64, bool) {
+    let i = from
+    let m = close.len()
+    while i < lim {
+        let c = text.byte(i)
+        if c == 37u8 {
+            i = line_limit(text, i)
+            if i < lim { i += 1u64 }
+            continue
+        }
+        if c == 92u8 {
+            if i + m <= lim && text[i..(i + m)] == close { return (i, true) }
+            if i + 1u64 < lim && is_math_letter(text.byte(i + 1u64)) {
+                i += 2u64
+                while i < lim && is_math_letter(text.byte(i)) { i += 1u64 }
+            } else {
+                i += if i + 1u64 < lim { 2u64 } else { 1u64 }
+            }
+            continue
+        }
+        i += 1u64
+    }
+    (lim, false)
+}
+
+priv fn find_dollar(text: str, from: u64, lim: u64, double: bool) -> Option<u64> {
+    let i = from
+    while i < lim {
+        let c = text.byte(i)
+        if c == 37u8 { return .None }
+        if c == 92u8 {
+            if i + 1u64 < lim && is_math_letter(text.byte(i + 1u64)) {
+                i += 2u64
+                while i < lim && is_math_letter(text.byte(i)) { i += 1u64 }
+            } else {
+                i += if i + 1u64 < lim { 2u64 } else { 1u64 }
+            }
+            continue
+        }
+        if c == 36u8 {
+            if double {
+                if i + 1u64 < lim && text.byte(i + 1u64) == 36u8 { return .Some(i) }
+                i += 1u64
+            } else {
+                return .Some(i)
+            }
+            continue
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds every top-level math span in `text`: `$...$`, `$$...$$`, `\(...\)`, `\[...\]` and
+/// display/math environments (`equation`, `align`, `gather`, `multline`, `eqnarray`,
+/// `displaymath`, `math`). Escaped dollars (`\$`) and comments are ignored. Unclosed delimiters
+/// still yield a span bounded by the end of the line (inline) or paragraph (display) so an
+/// in-progress formula can be previewed.
+pub fn scan_math_spans(text: str) -> Vec<MathSpan> {
+    let spans: Vec<MathSpan> = []
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let c = text.byte(i)
+        if c == 37u8 {
+            i = line_limit(text, i)
+            continue
+        }
+        if c == 92u8 {
+            if i + 1u64 >= n { i += 1u64; continue }
+            let b = text.byte(i + 1u64)
+            if is_math_letter(b) {
+                let ws = i
+                let j = i + 2u64
+                while j < n && is_math_letter(text.byte(j)) { j += 1u64 }
+                let cmd = text[ws..j]
+                if cmd == "\\begin" {
+                    if parse_env_group(text, j) is .Some(grp) {
+                        let env_name = text[grp.name_range.0..grp.name_range.1]
+                        if math_env_of(env_name) is .Some(info) {
+                            if find_env_end(text, grp.end, env_name) is .Some(ci) {
+                                spans.push(MathSpan {
+                                    open_start: ws, content_start: grp.end, content_end: ci.0,
+                                    close_end: ci.1, closed: true, display: info.display, env: info.env,
+                                })
+                                i = ci.1
+                                continue
+                            }
+                            let lim = find_bytes(text, grp.end, "\\end{document}") ?? n
+                            spans.push(MathSpan {
+                                open_start: ws, content_start: grp.end, content_end: lim,
+                                close_end: lim, closed: false, display: info.display, env: info.env,
+                            })
+                            i = if lim > ws { lim } else { j }
+                            continue
+                        }
+                        i = grp.end
+                        continue
+                    }
+                } else if cmd == "\\end" {
+                    i = j
+                    continue
+                }
+                i = j
+                continue
+            }
+            let opener = text[i..(i + 2u64)]
+            if opener == "\\[" || opener == "\\(" {
+                let display = opener == "\\["
+                let close = if display { "\\]" } else { "\\)" }
+                let cs = i + 2u64
+                let lim = if display { paragraph_limit(text, cs) } else { line_limit(text, cs) }
+                let (end_pos, closed) = find_close(text, cs, lim, close)
+                if closed {
+                    spans.push(MathSpan {
+                        open_start: i, content_start: cs, content_end: end_pos,
+                        close_end: end_pos + 2u64, closed: true, display, env: .None,
+                    })
+                    i = end_pos + 2u64
+                } else {
+                    spans.push(MathSpan {
+                        open_start: i, content_start: cs, content_end: end_pos,
+                        close_end: end_pos, closed: false, display, env: .None,
+                    })
+                    i = if end_pos > i { end_pos } else { i + 2u64 }
+                }
+                continue
+            }
+            i += 2u64
+            continue
+        }
+        if c == 36u8 {
+            if i + 1u64 < n && text.byte(i + 1u64) == 36u8 {
+                let cs = i + 2u64
+                let lim = paragraph_limit(text, cs)
+                if find_dollar(text, cs, lim, true) is .Some(close_at) {
+                    spans.push(MathSpan {
+                        open_start: i, content_start: cs, content_end: close_at,
+                        close_end: close_at + 2u64, closed: true, display: true, env: .None,
+                    })
+                    i = close_at + 2u64
+                } else {
+                    spans.push(MathSpan {
+                        open_start: i, content_start: cs, content_end: lim,
+                        close_end: lim, closed: false, display: true, env: .None,
+                    })
+                    i = if lim > i + 2u64 { lim } else { i + 2u64 }
+                }
+                continue
+            }
+            let cs = i + 1u64
+            let lim = line_limit(text, cs)
+            if find_dollar(text, cs, lim, false) is .Some(close_at) {
+                spans.push(MathSpan {
+                    open_start: i, content_start: cs, content_end: close_at,
+                    close_end: close_at + 1u64, closed: true, display: false, env: .None,
+                })
+                i = close_at + 1u64
+            } else {
+                spans.push(MathSpan {
+                    open_start: i, content_start: cs, content_end: lim,
+                    close_end: lim, closed: false, display: false, env: .None,
+                })
+                i = if lim > i + 1u64 { lim } else { i + 1u64 }
+            }
+            continue
+        }
+        i += 1u64
+    }
+    spans
+}
+
+/// The span whose body contains `caret` (inclusive of body boundaries, before a closing
+/// delimiter). Returns `.None` outside math.
+pub fn active_math_span(spans: Vec<MathSpan>, caret: u64) -> Option<MathSpan> {
+    for sp in spans {
+        if caret >= sp.content_start && caret <= sp.content_end { return .Some(sp) }
+    }
+    .None
+}
+
+/// Caret offset for the development screenshot flag: the first display formula with content,
+/// or the first inline formula when there is no display math.
+pub fn demo_formula_caret(text: str) -> Option<u64> {
+    let spans = scan_math_spans(text)
+    let inline: Option<u64> = .None
+    for sp in spans {
+        let (bs, be) = math_span_body(text, sp)
+        if be > bs {
+            if sp.display { return .Some(bs) }
+            if inline is .None { inline = .Some(bs) }
+        }
+    }
+    inline
+}
+
+/// Cache key for a rendered formula (environment, display mode and trimmed source).
+pub fn formula_key(env: MathEnv, display: bool, content: str) -> str {
+    let mode = if display { "d" } else { "i" }
+    "${env.code()}|${mode}|${content}"
+}
+
+/// Complete LaTeX document rendering one formula with `latex` (for `dvipng`).
+pub fn formula_document(env: MathEnv, display: bool, content: str) -> str {
+    let body = match env {
+        .Align => "\\[\n\\begin{aligned}\n${content}\n\\end{aligned}\n\\]"
+        .Gather => "\\[\n\\begin{gathered}\n${content}\n\\end{gathered}\n\\]"
+        .Math => "$$\n${content}\n$$"
+        .Equation | .DisplayMath => "\\[\n${content}\n\\]"
+        .None => if display { "\\[\n${content}\n\\]" } else { "$$\n${content}\n$$" },
+    }
+    "\\documentclass[12pt]{article}\n\\usepackage[T1]{fontenc}\n\\usepackage[utf8]{inputenc}\n\\usepackage{lmodern}\n\\usepackage{amsmath,amssymb}\n\\pagestyle{empty}\n\\begin{document}\n\\thispagestyle{empty}\n${body}\n\\end{document}\n"
+}
+
+test "inline, display and escaped dollar spans" {
+    let text = "Ecuación $$x^2 + 1$$ y \\$$5; también $$$$a = b$$$$ y \\(c\\).\nfin"
+    let spans = scan_math_spans(text)
+    assert spans.len() == 3u64
+    assert !spans[0].display && spans[0].closed
+    assert text[spans[0].content_start..spans[0].content_end] == "x^2 + 1"
+    assert spans[1].display && text[spans[1].content_start..spans[1].content_end] == "a = b"
+    assert !spans[2].display && text[spans[2].content_start..spans[2].content_end] == "c"
+}
+
+test "bracket delimiters can span lines and unclosed inline stops at line end" {
+    let text = "\\[\na = b\n\\]\nTexto \\(x + y\\)\n$$sin cerrar\nsiguiente"
+    let spans = scan_math_spans(text)
+    assert spans.len() == 3u64
+    assert spans[1].open_start == 18u64
+    assert spans[0].display && spans[0].closed
+    assert text[spans[0].content_start..spans[0].content_end] == "\na = b\n"
+    assert spans[1].closed && text[spans[1].content_start..spans[1].content_end] == "x + y"
+    assert !spans[2].closed && !spans[2].display
+    assert text[spans[2].content_start..spans[2].content_end] == "sin cerrar"
+    let caret = spans[2].content_start + 2u64
+    assert active_math_span(spans, caret) is .Some(_)
+    assert active_math_span(spans, text.len() - 1u64) is .None
+}
+
+test "math environments are detected closed and unclosed" {
+    let text = "\\begin{equation}\na = b\n\\end{equation}\n\\begin{align*}\nx &= y\n\\end{align*}\n\\begin{gather}\nz = 1\n\\end{document}\n"
+    let spans = scan_math_spans(text)
+    assert spans.len() == 3u64
+    assert spans[0].env is .Equation && spans[0].closed && spans[0].display
+    assert text[spans[0].content_start..spans[0].content_end] == "\na = b\n"
+    assert spans[1].env is .Align && spans[1].closed
+    assert text[spans[1].content_start..spans[1].content_end] == "\nx &= y\n"
+    assert spans[2].env is .Gather && !spans[2].closed
+    let (bs, be) = math_span_body(text, spans[2])
+    assert text[bs..be] == "z = 1"
+    let caret = spans[1].content_start + 1u64
+    let .Some(sp) = active_math_span(spans, caret) else { assert false; return }
+    assert sp.env is .Align
+}
+
+test "unclosed formula stays active through trailing spaces" {
+    let text = "texto $$x +  "
+    let spans = scan_math_spans(text)
+    assert spans.len() == 1u64
+    assert !spans[0].closed && spans[0].content_end == text.len()
+    let .Some(sp) = active_math_span(spans, text.len()) else { assert false; return }
+    assert !sp.closed
+    let (bs, be) = math_span_body(text, spans[0])
+    assert text[bs..be] == "x +"
+}
+
+test "comments hide delimiters and active span boundaries include body edges" {
+    let text = "% $$no$$ es matemáticas\n$$y = 2$$ fin"
+    let spans = scan_math_spans(text)
+    assert spans.len() == 1u64
+    assert active_math_span(spans, spans[0].content_start) is .Some(_)
+    assert active_math_span(spans, spans[0].content_end) is .Some(_)
+    assert active_math_span(spans, spans[0].close_end) is .None
+    let (s, e) = math_span_body(text, spans[0])
+    assert text[s..e] == "y = 2"
+}
+
+test "demo formula caret prefers display math and falls back to inline" {
+    let text = "inline $$x$$ y luego:\n\\[\na = b\n\\]"
+    let off = demo_formula_caret(text) ?? 0u64
+    let spans = scan_math_spans(text)
+    assert spans.len() == 2u64
+    assert off == spans[1].content_start + 1u64
+    let inline_only = "solo $$y = 1$$"
+    let off2 = demo_formula_caret(inline_only) ?? 99u64
+    assert off2 == 6u64
+    assert demo_formula_caret("sin formulas") is .None
+}
+
+test "formula keys and wrapper documents distinguish modes" {
+    let inline = formula_document(.None, false, "x^2")
+    assert inline.contains("\\usepackage{amsmath,amssymb}")
+    assert inline.contains("$$\nx^2\n$$")
+    let align = formula_document(.Align, true, "a &= b")
+    assert align.contains("\\begin{aligned}")
+    assert align.contains("a &= b")
+    assert formula_key(.Align, true, "a &= b") != formula_key(.None, true, "a &= b")
+    assert formula_key(.None, false, "x") != formula_key(.None, true, "x")
+}

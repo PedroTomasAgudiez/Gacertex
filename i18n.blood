@@ -85,6 +85,11 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     SyncFail
     SaveFirst
     Line
+    // Live formula tab
+    Formula
+    FormulaPending
+    FormulaError
+    FormulaNoEngine
     // Errors and status
     ErrorOpen
     ErrorSave
@@ -159,6 +164,10 @@ priv fn es_text(key: Text) -> str {
         .SyncFail => "No hay datos SyncTeX. Compila el documento."
         .SaveFirst => "Guarda el documento primero."
         .Line => "Línea"
+        .Formula => "Fórmula"
+        .FormulaPending => "Renderizando…"
+        .FormulaError => "Fórmula incompleta"
+        .FormulaNoEngine => "Sin TeX Live"
         .ErrorOpen => "No se pudo abrir el archivo."
         .ErrorSave => "No se pudo guardar el archivo."
         .ErrorNoEngine => "No se encontró latexmk. Instala TeX Live o añádelo al PATH."
@@ -226,6 +235,10 @@ priv fn en_text(key: Text) -> str {
         .SyncFail => "No SyncTeX data. Typeset the document first."
         .SaveFirst => "Save the document first."
         .Line => "Line"
+        .Formula => "Formula"
+        .FormulaPending => "Rendering…"
+        .FormulaError => "Incomplete formula"
+        .FormulaNoEngine => "No TeX Live"
         .ErrorOpen => "Could not open the file."
         .ErrorSave => "Could not save the file."
         .ErrorNoEngine => "latexmk was not found. Install TeX Live or add it to PATH."

@@ -137,6 +137,43 @@ test "window shortcuts still work while the code editor has focus" {
     assert !s.sheet_open
 }
 
+test "focused formula under the caret shows the floating formula tab below its row" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "fila uno\nLa fórmula $$x^2 + 1 = 0$$ aquí\nfila tres")
+    s.win_w = 1180.0
+    let src = s.doc.textdoc.text().clone()
+    let spans = scan_math_spans(src)
+    assert spans.len() == 1u64
+    let inside = spans[0].content_start + 1u64
+    s.editor.selection = ui.doc.Selection { anchor: inside, caret: inside }
+    s.editor.focused = true
+    let _ = sync_formula_preview(mut s, 1000u64)
+    assert s.formula.active
+    s.formula.image = .Some(PageImage { id: ui.ImageId { raw: 1u32 }, w: 200u64, h: 80u64, dpi: FORMULA_DPI })
+    s.formula.rendered_key = s.formula.key.clone()
+    s.formula.status = .Ok
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let tab = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("formula_layer").child("formula_tab")
+    let r = w.rect_of(tab) ?? ui.Rect.zero()
+    assert r.w > 100.0 && r.h > 50.0
+    let row_bottom = (HEADER_H + 1.0) + 52.0 + 8.0 + 2.0 * EDITOR_LINE_H
+    assert r.y > row_bottom
+    // Scrolling the editor moves the tab with the formula row.
+    s.editor_scroll = 21.0
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let r2 = w.rect_of(tab) ?? ui.Rect.zero()
+    assert r2.y < r.y - 10.0
+    s.editor.focused = false
+    let _ = sync_formula_preview(mut s, 2000u64)
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert w.rect_of(tab) is .None
+}
+
 test "outline toggle and editor focus commands route through the real view" {
     let .Some(s) = new_state("") else { assert false; return }
     install_doc(mut s, .None, "Sin título", "uno\ndos")
@@ -146,7 +183,7 @@ test "outline toggle and editor focus commands route through the real view" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     let toggle = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
-        .child("ed_head").child("outline_toggle")
+        .child("editor_body").child("ed_head").child("outline_toggle")
     w.input_with(mut s, .Activate { id: toggle }, app_draw, app_on)
     assert s.outline_open
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)

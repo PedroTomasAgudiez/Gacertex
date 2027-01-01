@@ -68,6 +68,32 @@ pub struct EditorState {
     pub press_anchor: u64 = 0u64
 }
 
+@derive(Copy, Eq) pub enum FormulaStatus { Hidden, Pending, Ok, Failed }
+
+/// Live formula preview state: the math span under the caret, debounce timing, rendered bitmap
+/// and the anchor rows used to place the floating tab next to the formula.
+pub struct FormulaState {
+    pub active: bool = false
+    pub key: str = ""
+    pub content: str = ""
+    pub source: str = ""
+    pub image: Option<PageImage> = .None
+    /// Key of the bitmap currently in `image`.
+    pub rendered_key: str = ""
+    /// Key currently being rendered by the background worker.
+    pub pending_key: str = ""
+    /// Key whose last render failed (retried only after the formula changes).
+    pub failed_key: str = ""
+    pub status: FormulaStatus = .Hidden
+    pub error: str = ""
+    pub due_ns: u64 = 0u64
+    pub want_render: bool = false
+    /// Visual rows and starting column of the active formula body.
+    pub start_row: u64 = 0u64
+    pub end_row: u64 = 0u64
+    pub start_col: u64 = 0u64
+}
+
 pub enum Msg {
     Boot
     MenuToggle
@@ -141,8 +167,18 @@ pub struct State {
     pub syn_tokens: Vec<SynToken> = []
     pub outline: Vec<OutlineItem> = []
     pub outline_open: bool = false
+    // Live formula preview (math span under the caret + async render state).
+    pub formula: FormulaState = FormulaState {}
+    pub math_spans: Vec<MathSpan> = []
+    pub math_rev: u64 = 18446744073709551615u64
+    pub math_anchor_rev: u64 = 18446744073709551615u64
+    pub math_anchor_cols: u64 = 0u64
+    pub math_anchor_caret: u64 = 18446744073709551615u64
+    pub formula_garbage: Vec<ui.ImageId> = []
     /// Wrap width in characters, mirrored from the viewport by the main loop.
     pub editor_cols: u64 = 61u64
+    /// Editor scroll offset in logical points, mirrored from the live scene by the main loop.
+    pub editor_scroll: f32 = 0.0
     /// Set when the caret moved; the frame loop reveals the caret row inside the editor scroll.
     pub reveal_caret: bool = false
     // Pending clipboard / sync requests consumed by the effects runner.
@@ -182,7 +218,13 @@ pub fn new_state(move initial: str) -> Option<State> {
 /// Node id of the scrollable code editor container (focus target for shortcuts and jumps).
 pub fn editor_lines_id() -> ui.Id {
     ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
-        .child("editor_scroll").child("editor_lines")
+        .child("editor_body").child("editor_scroll").child("editor_lines")
+}
+
+/// Node id of the editor's vertical scroll container.
+pub fn editor_scroll_id() -> ui.Id {
+    ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("editor_body").child("editor_scroll")
 }
 
 pub fn menu_rows(view: SheetView) -> u64 {
@@ -295,11 +337,13 @@ pub fn install_doc(mut s: State, move path: Option<str>, move name: str, move te
     s.want_sync_inverse = false
     s.want_focus_editor = false
     s.reveal_caret = true
-}
-
-/// Key of the editor's vertical scroll node.
-pub fn editor_scroll_id() -> ui.Id {
-    ui.key("root").child("main").child("edit").child("panes").child("editor_pane").child("editor_scroll")
+    if s.formula.image is .Some(pg) { s.formula_garbage.push(pg.id) }
+    s.formula = FormulaState {}
+    s.math_spans = []
+    s.math_rev = 18446744073709551615u64
+    s.math_anchor_rev = 18446744073709551615u64
+    s.math_anchor_cols = 0u64
+    s.math_anchor_caret = 18446744073709551615u64
 }
 
 /// Scrolls the editor pane just enough to keep the caret row visible. Returns `true` when the
@@ -532,6 +576,155 @@ pub fn goto_line(mut s: State, line: u64) {
     s.editor.selection = ui.doc.Selection { anchor: at, caret: at }
     s.want_focus_editor = true
     s.reveal_caret = true
+}
+
+/// Debounce before asking the renderer for a freshly typed formula.
+pub const FORMULA_DEBOUNCE_NS: u64 = 320_000_000u64;
+
+priv fn formula_deactivate(mut s: State) -> bool {
+    let changed = false
+    if s.formula.active {
+        s.formula.active = false
+        s.formula.key = ""
+        s.formula.content = ""
+        s.formula.source = ""
+        s.formula.status = .Hidden
+        s.formula.error = ""
+        s.formula.want_render = false
+        s.formula.due_ns = 0u64
+        changed = true
+    } else if s.formula.want_render {
+        s.formula.want_render = false
+        changed = true
+    }
+    changed
+}
+
+/// Refreshes the live formula preview for the current document revision and caret. Pure state
+/// update: sets the active span/key/source and debounce/request flags without touching the GPU.
+pub fn sync_formula_preview(mut s: State, now_ns: u64) -> bool {
+    let changed = false
+    if s.screen != .Edit || !s.editor.focused || s.sheet_open {
+        return formula_deactivate(mut s)
+    }
+    let rev = s.doc.textdoc.rev()
+    if s.math_rev != rev {
+        s.math_rev = rev
+        s.math_spans = scan_math_spans(s.doc.textdoc.text())
+        s.math_anchor_rev = 18446744073709551615u64
+        changed = true
+    }
+    let caret = s.editor.selection.caret
+    let active_key = ""
+    let active_content = ""
+    let active_source = ""
+    let body_start: u64 = 0u64
+    let body_end: u64 = 0u64
+    let has_formula = false
+    if active_math_span(s.math_spans, caret) is .Some(sp) {
+        let (bs, be) = math_span_body(s.doc.textdoc.text(), sp)
+        if be > bs {
+            let text = s.doc.textdoc.text()
+            active_content = text[bs..be].clone()
+            active_key = formula_key(sp.env, sp.display, active_content)
+            active_source = formula_document(sp.env, sp.display, active_content)
+            body_start = bs
+            body_end = be
+            has_formula = true
+        }
+    }
+    if has_formula {
+        if !s.formula.active || s.formula.key != active_key {
+            s.formula.active = true
+            s.formula.key = active_key.clone()
+            s.formula.content = active_content
+            s.formula.source = active_source
+            s.formula.due_ns = now_ns + FORMULA_DEBOUNCE_NS
+            s.formula.failed_key = ""
+            s.formula.error = ""
+            s.formula.want_render = false
+            if s.formula.rendered_key == active_key {
+                s.formula.status = .Ok
+            } else {
+                s.formula.status = .Pending
+            }
+            s.math_anchor_rev = 18446744073709551615u64
+            changed = true
+        } else if s.formula.rendered_key == active_key {
+            if !(s.formula.status is .Ok) {
+                s.formula.status = .Ok
+                changed = true
+            }
+        } else if s.formula.failed_key == active_key {
+            if !(s.formula.status is .Failed) {
+                s.formula.status = .Failed
+                changed = true
+            }
+        } else {
+            if !(s.formula.status is .Pending) {
+                s.formula.status = .Pending
+                changed = true
+            }
+            if now_ns >= s.formula.due_ns && s.formula.pending_key != active_key && !s.formula.want_render {
+                s.formula.want_render = true
+            }
+        }
+        if s.math_anchor_rev != rev || s.math_anchor_cols != s.editor_cols || s.math_anchor_caret != caret {
+            s.math_anchor_rev = rev
+            s.math_anchor_cols = s.editor_cols
+            s.math_anchor_caret = caret
+            let text = s.doc.textdoc.text()
+            let rows = wrap_rows(text, s.editor_cols)
+            let (sr, sc) = caret_visual(text, rows, body_start)
+            let (er, _) = caret_visual(text, rows, body_end)
+            s.formula.start_row = sr
+            s.formula.end_row = er
+            s.formula.start_col = sc
+            changed = true
+        }
+    } else if formula_deactivate(mut s) {
+        changed = true
+    }
+    changed
+}
+
+test "live formula preview activates in math when focused, debounces and hides outside" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    install_doc(mut s, .None, "Sin título", "texto $$x^2 + 1$$ fin")
+    let src = s.doc.textdoc.text().clone()
+    let spans = scan_math_spans(src)
+    assert spans.len() == 1u64
+    let inside = spans[0].content_start + 2u64
+    s.editor.selection = ui.doc.Selection { anchor: inside, caret: inside }
+    let _ = sync_formula_preview(mut s, 1000u64)
+    assert !s.formula.active
+    s.editor.focused = true
+    let _ = sync_formula_preview(mut s, 1000u64)
+    assert s.formula.active
+    assert s.formula.status is .Pending
+    assert s.formula.content == "x^2 + 1"
+    assert s.formula.source.contains("\\usepackage{amsmath,amssymb}")
+    assert !s.formula.want_render
+    assert s.formula.end_row == 0u64
+    let _ = sync_formula_preview(mut s, 1000u64 + FORMULA_DEBOUNCE_NS - 1u64)
+    assert !s.formula.want_render
+    let _ = sync_formula_preview(mut s, 1000u64 + FORMULA_DEBOUNCE_NS)
+    assert s.formula.want_render
+    // Re-entering after a successful render shows the cached bitmap immediately.
+    s.formula.rendered_key = s.formula.key.clone()
+    s.formula.image = .Some(PageImage { id: ui.ImageId { raw: 7u32 }, w: 100u64, h: 40u64, dpi: FORMULA_DPI })
+    s.formula.status = .Ok
+    s.editor.selection = ui.doc.Selection { anchor: 0u64, caret: 0u64 }
+    let _ = sync_formula_preview(mut s, 2000u64)
+    assert !s.formula.active && s.formula.status is .Hidden
+    s.editor.selection = ui.doc.Selection { anchor: inside, caret: inside }
+    let _ = sync_formula_preview(mut s, 2000u64)
+    assert s.formula.active && s.formula.status is .Ok
+    // Opening the sheet hides the tab and stops pending renders.
+    s.sheet_open = true
+    let _ = sync_formula_preview(mut s, 2000u64)
+    assert !s.formula.active
 }
 
 // ---------------------------------------------------------------------------

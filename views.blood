@@ -298,7 +298,7 @@ priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
             }
         }
         v.row("sheet_foot", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
-            v.text("foot_l", "v0.2.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
+            v.text("foot_l", "v0.3.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
             v.space()
             v.text("foot_r", s.engine.tag(), ink_style(mut v, mono(10.5), p.inverse_muted))
         }
@@ -364,31 +364,145 @@ priv fn stats_label(s: State) -> str {
     out
 }
 
+@derive(Copy) priv struct FormulaTabSize {
+    img_w: f32
+    img_h: f32
+    card_w: f32
+    card_h: f32
+}
+
+priv fn formula_tab_size(s: State) -> FormulaTabSize {
+    let max_img_w: f32 = 380.0
+    let max_img_h: f32 = 140.0
+    if s.formula.image is .Some(pg) && pg.w > 0u64 && pg.h > 0u64 {
+        let dpi = if pg.dpi > 0u64 { pg.dpi.to_f32() } else { FORMULA_DPI.to_f32() }
+        let nat_w = pg.w.to_f32() * 96.0 / dpi * 1.2
+        let nat_h = pg.h.to_f32() * 96.0 / dpi * 1.2
+        let sw = max_img_w / nat_w
+        let sh = max_img_h / nat_h
+        let scale = std.num.min<f32>(1.0, std.num.min<f32>(sw, sh))
+        let iw = std.num.max<f32>(1.0, nat_w * scale)
+        let ih = std.num.max<f32>(1.0, nat_h * scale)
+        let cw = std.num.max<f32>(140.0, iw + 28.0)
+        FormulaTabSize { img_w: iw, img_h: ih, card_w: cw, card_h: 47.0 + ih }
+    } else {
+        FormulaTabSize { img_w: 0.0, img_h: 0.0, card_w: 184.0, card_h: 61.0 }
+    }
+}
+
+/// Floating tab position `(x, y)` relative to the editor pane, or `.None` when the formula row
+/// is scrolled out of view or the pane is too small.
+priv fn formula_overlay_pos(s: State, vw: f32, vh: f32) -> Option<(f32, f32)> {
+    let tab = formula_tab_size(s)
+    let pane_w = (vw - 1.0) * (1.08 / 2.08)
+    let pane_h = vh - (HEADER_H + 1.0) - SHEET_PEEK
+    if pane_w < 120.0 || pane_h < 120.0 { return .None }
+    let outline_h = if s.outline_open {
+        if s.outline.len() == 0u64 { 36.0 } else { std.num.min<f32>(170.0, s.outline.len().to_f32() * 30.0 + 8.0) + 2.0 }
+    } else { 0.0 }
+    let diag_h = if s.diagnostics.len() > 0u64 { 163.0 } else { 0.0 }
+    let scroll_top = 52.0 + outline_h
+    let scroll_h = pane_h - 52.0 - outline_h - diag_h
+    if scroll_h < 60.0 { return .None }
+    let start_top = scroll_top + 8.0 + s.formula.start_row.to_f32() * EDITOR_LINE_H - s.editor_scroll
+    let end_bottom = scroll_top + 8.0 + (s.formula.end_row + 1u64).to_f32() * EDITOR_LINE_H - s.editor_scroll
+    if end_bottom <= scroll_top + 2.0 || start_top >= scroll_top + scroll_h - 2.0 { return .None }
+    let limit_top = scroll_top + 6.0
+    let limit_bottom = scroll_top + scroll_h - 6.0
+    let below = end_bottom + 6.0
+    let above = start_top - 6.0 - tab.card_h
+    let y = if below + tab.card_h <= limit_bottom {
+        below
+    } else if above >= limit_top {
+        above
+    } else {
+        let max_y = std.num.max<f32>(limit_top, limit_bottom - tab.card_h)
+        std.num.min<f32>(max_y, std.num.max<f32>(limit_top, below))
+    }
+    let text_x = PAGE_PAD + EDITOR_GUTTER + s.formula.start_col.to_f32() * EDITOR_ADV
+    let max_x = std.num.max<f32>(16.0, pane_w - tab.card_w - 16.0)
+    let x = std.num.max<f32>(16.0, std.num.min<f32>(text_x, max_x))
+    .Some((x, y))
+}
+
+priv fn draw_formula_tab(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let tab = formula_tab_size(s)
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.formula_bg), border_w: 1.0, border: .Some(p.formula_hairline),
+        radius: 2.0, shadow_blur: 22.0, shadow_dy: 8.0, shadow_alpha: 0.20
+    })
+    v.col("formula_tab", ui.Box { w: .Fixed { pt: tab.card_w }, h: .Fixed { pt: tab.card_h }, gap: 0.0, style: card_st }) { mut v =>
+        let head_st = v.style(ui.Style { bg: .Some(p.formula_ink), pad: pad_xy(10.0, 0.0) })
+        v.row("formula_head", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, align: .Center, gap: 8.0, style: head_st }) { mut v =>
+            v.text("formula_title", t(s.lang, .Formula), ink_style(mut v, mono_face(9.5, F_MONO_SEMI), p.formula_bg))
+            v.space()
+            if s.formula.status is .Pending {
+                v.text("formula_state", "...", ink_style(mut v, mono(9.5), p.formula_bg))
+            }
+        }
+        v.rect("formula_rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.formula_hairline) }) })
+        if s.formula.image is .Some(pg) && tab.img_w > 0.0 {
+            v.row("formula_body", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.image("formula_img", ui.Size { w: tab.img_w, h: tab.img_h }, pg.id)
+            }
+        } else {
+            let failed = s.formula.status is .Failed
+            let msg = if failed {
+                if s.formula.error != "" { s.formula.error.clone() } else { t(s.lang, .FormulaError) }
+            } else {
+                t(s.lang, .FormulaPending)
+            }
+            let mcol = if failed { p.formula_error } else { p.formula_muted }
+            let mst = ink_style(mut v, sans_face(12.0, F_MED), mcol)
+            v.col("formula_msgwrap", ui.Box {
+                w: .Fill, h: .Fill, align: .Center, justify: .Center
+                style: v.style(ui.Style { pad: pad_xy(10.0, 8.0) })
+            }) { mut v =>
+                v.text_box("formula_msg", msg, ui.Sizing.Fixed { pt: tab.card_w - 20.0 }, ui.Sizing.Hug, mst)
+            }
+        }
+    }
+}
+
 priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
     let pane_st = v.style(ui.Style { bg: .Some(p.paper) })
-    v.col("editor_pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: pane_st }) { mut v =>
-        v.row("ed_head", ui.Box {
-            w: .Fill, h: .Fixed { pt: 52.0 }, align: .Center
-            style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
-        }) { mut v =>
-            v.text("ed_label", t(s.lang, .EditorLabel), ink_style(mut v, mono(11.0), p.ink))
-            v.spacer("ol_gap", .Fixed { pt: 16.0 }, .Fixed { pt: 1.0 })
-            let och = if s.outline_open { p.ink } else { p.muted }
-            let ost = v.style(ui.Style { font: mono(10.5), color: .Some(och), hover_color: .Some(p.ink), pad: pad_xy(6.0, 4.0) })
-            v.text("outline_toggle", t(s.lang, .Outline), ost)
-            v.on_click(.ToggleOutline)
-            v.space()
-            v.text("ed_stats", stats_label(s), ink_style(mut v, mono(10.5), p.muted))
+    v.stack("editor_pane", ui.Box { w: .Fill, h: .Fill, style: pane_st }) { mut v =>
+        v.col("editor_body", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.row("ed_head", ui.Box {
+                w: .Fill, h: .Fixed { pt: 52.0 }, align: .Center
+                style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
+            }) { mut v =>
+                v.text("ed_label", t(s.lang, .EditorLabel), ink_style(mut v, mono(11.0), p.ink))
+                v.spacer("ol_gap", .Fixed { pt: 16.0 }, .Fixed { pt: 1.0 })
+                let och = if s.outline_open { p.ink } else { p.muted }
+                let ost = v.style(ui.Style { font: mono(10.5), color: .Some(och), hover_color: .Some(p.ink), pad: pad_xy(6.0, 4.0) })
+                v.text("outline_toggle", t(s.lang, .Outline), ost)
+                v.on_click(.ToggleOutline)
+                v.space()
+                v.text("ed_stats", stats_label(s), ink_style(mut v, mono(10.5), p.muted))
+            }
+            if s.outline_open {
+                draw_outline(s, p, mut v)
+            }
+            let scroll_pad = ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 8.0, bottom: 24.0 }
+            v.scroll("editor_scroll", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad }) { mut v =>
+                draw_code_editor(s, p, mut v)
+            }
+            if s.diagnostics.len() > 0u64 {
+                draw_diagnostics(s, p, mut v)
+            }
         }
-        if s.outline_open {
-            draw_outline(s, p, mut v)
-        }
-        let scroll_pad = ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 8.0, bottom: 24.0 }
-        v.scroll("editor_scroll", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad }) { mut v =>
-            draw_code_editor(s, p, mut v)
-        }
-        if s.diagnostics.len() > 0u64 {
-            draw_diagnostics(s, p, mut v)
+        if s.formula.active {
+            let vw = v.vp().w
+            let vh = v.vp().h
+            if formula_overlay_pos(s, vw, vh) is .Some(pos) {
+                v.col("formula_layer", ui.Box {
+                    w: .Fill, h: .Fill
+                    pad: ui.Insets { left: pos.0, top: pos.1, right: 0.0, bottom: 0.0 }
+                }) { mut v =>
+                    draw_formula_tab(s, p, mut v)
+                }
+            }
         }
     }
 }

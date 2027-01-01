@@ -1,0 +1,219 @@
+/// Background formula rasterization: runs `latex` + `dvipng` on a worker thread so typing
+/// stays responsive while the live formula tab updates. Rendered PNGs are cached by source hash.
+namespace gacertex
+
+pub struct FormulaRenderJob {
+    pub tex_bin: str
+    pub work_dir: str
+    pub tex_path: str
+    pub dvi_path: str
+    pub png_path: str
+    pub source: str
+}
+
+priv fn render_exit_ok(out: std.sys.Output) -> bool {
+    match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        _ => false,
+    }
+}
+
+priv fn formula_path_exists(p: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// Compiles one standalone formula document and rasterizes it to a transparent PNG.
+pub fn render_formula_job(move job: FormulaRenderJob) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let dir_ok = try { std.sys.Fs.make_dir_all(job.work_dir)?; true } catch { std.sys.IoError { .. } => false }
+    if !dir_ok { return false }
+    let _ = try { std.sys.Fs.remove(job.png_path)?; true } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Fs.remove(job.dvi_path)?; true } catch { std.sys.IoError { .. } => false }
+    let wrote = try { std.sys.write_text(job.tex_path, job.source)?; true } catch { std.sys.IoError { .. } => false }
+    if !wrote { return false }
+    let latex = join_path(job.tex_bin, "latex.exe")
+    if !formula_path_exists(latex.clone()) { return false }
+    let cmd = std.sys.command(latex)
+    for a in latex_formula_args(job.tex_path, job.work_dir) { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 6_000_000_000u64)
+    std.sys.in_dir(mut cmd, job.work_dir)
+    let lo: Option<std.sys.Output> = try { .Some(std.sys.Process.run_status(cmd)?) } catch { std.sys.IoError { .. } => .None }
+    if lo is .Some(o) {
+        if !render_exit_ok(o) { return false }
+    } else {
+        return false
+    }
+    if !formula_path_exists(job.dvi_path) { return false }
+    let dvipng = join_path(job.tex_bin, "dvipng.exe")
+    if !formula_path_exists(dvipng.clone()) { return false }
+    let cmd2 = std.sys.command(dvipng)
+    for a in dvipng_args(job.dvi_path, job.png_path, FORMULA_DPI) { std.sys.arg(mut cmd2, a) }
+    std.sys.timeout(mut cmd2, 6_000_000_000u64)
+    std.sys.in_dir(mut cmd2, job.work_dir)
+    let dr: Option<std.sys.Output> = try { .Some(std.sys.Process.run_status(cmd2)?) } catch { std.sys.IoError { .. } => .None }
+    if dr is .Some(o) {
+        if !render_exit_ok(o) { return false }
+    } else {
+        return false
+    }
+    formula_path_exists(job.png_path)
+}
+
+/// Starts `render_formula_job` on a dedicated OS thread.
+pub fn spawn_formula_thread(move job: FormulaRenderJob) -> Option<std.sys.Thread<bool>> needs { std.sys.Threads, std.sys.Fs, std.sys.Process } {
+    let res = std.sys.Thread.spawn(move job, { move j => render_formula_job(move j) })
+    match res {
+        .Ok(t) => .Some(t),
+        .Err(e) => {
+            let _ = e.error
+            .None
+        }
+    }
+}
+
+/// One in-flight background formula render (linear because the thread handle is linear).
+pub enum RenderSlot { Idle, Busy(std.sys.Thread<bool>) }
+
+pub fn render_slot_idle() -> RenderSlot { .Idle }
+
+/// Joins a still-running render thread when the window closes.
+pub fn close_render_slot(move slot: RenderSlot) {
+    match slot {
+        .Idle => {}
+        .Busy(t) => {
+            let _ = std.sys.Thread.join(move t)
+        }
+    }
+}
+
+priv fn formula_source_hash(source: str) -> str {
+    let h = std.hash.Xxh64.new(0x9e3779b97f4a7c15u64)
+    let bytes = std.bytes.of_str(source)
+    std.hash.Xxh64.update(mut h, bytes.view_of())
+    let out = ""
+    std.text.push_u64(mut out, std.hash.Xxh64.finish(h))
+    out
+}
+
+priv fn formula_cache_path(source: str) -> str needs { std.sys.Env } {
+    join_path(join_path(formula_root(), "cache"), "${formula_source_hash(source)}.png")
+}
+
+priv fn formula_fail(mut s: State, mut sh: ui.Window, key: str, move msg: str) -> bool needs { ui.WindowHost } {
+    if !s.formula.active || s.formula.key != key { return false }
+    if s.formula.image is .Some(old) { sh.release_image(old.id) }
+    s.formula.image = .None
+    s.formula.rendered_key = ""
+    s.formula.failed_key = key.clone()
+    s.formula.pending_key = ""
+    s.formula.status = .Failed
+    s.formula.error = move msg
+    true
+}
+
+priv fn formula_upload_bytes(mut s: State, mut sh: ui.Window, bytes: Vec<u8>, key: str) -> bool needs { ui.WindowHost } {
+    if bytes.len() == 0u64 { return false }
+    let pixels: Vec<u8> = []
+    let hdr: Option<image.Header> = try { .Some(image.decode_into(bytes.view_of(), image.Caps.default(), mut pixels)?) } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None }
+    let .Some(header) = hdr else { return false }
+    let hw = header.w.to_u64()
+    let hh = header.h.to_u64()
+    if hw == 0u64 || hh == 0u64 || hw > 8192u64 || hh > 8192u64 { return false }
+    let img = sh.upload_image(pixels.view_of(), hw, hh)
+    if img.is_none() { return false }
+    if s.formula.image is .Some(old) { sh.release_image(old.id) }
+    s.formula.image = .Some(PageImage { id: img, w: hw, h: hh, dpi: FORMULA_DPI })
+    s.formula.rendered_key = key.clone()
+    s.formula.status = .Ok
+    s.formula.failed_key = ""
+    s.formula.error = ""
+    true
+}
+
+priv fn formula_load_png(mut s: State, mut sh: ui.Window, path: str, key: str) -> bool needs { std.sys.Fs, ui.WindowHost } {
+    let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    formula_upload_bytes(mut s, mut sh, bytes, key)
+}
+
+priv fn formula_finish_job(mut s: State, mut sh: ui.Window, ok: bool) -> bool needs { std.sys.Fs, std.sys.Env, ui.WindowHost } {
+    let job_key = s.formula.pending_key.clone()
+    s.formula.pending_key = ""
+    if !s.formula.active || s.formula.key != job_key { return false }
+    if ok {
+        let png_path = join_path(formula_root(), "formula.png")
+        let bytes: Vec<u8> = try { std.sys.Fs.read(png_path.clone())? } catch { std.sys.IoError { .. } => [] }
+        if formula_upload_bytes(mut s, mut sh, bytes, job_key) {
+            // Persist the transparent PNG so revisiting the formula is instant.
+            let cache_path = formula_cache_path(s.formula.source)
+            if !formula_path_exists(cache_path.clone()) {
+                let _ = try { std.sys.Fs.make_dir_all(join_path(formula_root(), "cache"))?; true } catch { std.sys.IoError { .. } => false }
+                let _ = try { std.sys.Fs.copy_file(png_path, cache_path)?; true } catch { std.sys.IoError { .. } => false }
+            }
+            return true
+        }
+    }
+    formula_fail(mut s, mut sh, job_key, t(s.lang, .FormulaError))
+}
+
+priv fn formula_dispatch(mut s: State, mut sh: ui.Window, key: str) -> (RenderSlot, bool)
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Process, std.sys.Env, ui.WindowHost } {
+    if !s.formula.active || s.formula.key != key || key.len() == 0u64 { return (RenderSlot.Idle, false) }
+    if s.tex_bin == "" {
+        let ch = formula_fail(mut s, mut sh, key, t(s.lang, .FormulaNoEngine))
+        return (RenderSlot.Idle, ch)
+    }
+    let source = s.formula.source.clone()
+    let cache_path = formula_cache_path(source)
+    if formula_path_exists(cache_path.clone()) {
+        if formula_load_png(mut s, mut sh, cache_path, key) { return (RenderSlot.Idle, true) }
+    }
+    s.formula.pending_key = key.clone()
+    s.formula.status = .Pending
+    let root = formula_root()
+    let job = FormulaRenderJob {
+        tex_bin: s.tex_bin.clone(),
+        work_dir: root.clone(),
+        tex_path: join_path(root, "formula.tex"),
+        dvi_path: join_path(root, "formula.dvi"),
+        png_path: join_path(root, "formula.png"),
+        source: s.formula.source.clone(),
+    }
+    if spawn_formula_thread(move job) is .Some(th) {
+        return (RenderSlot.Busy(move th), false)
+    }
+    let ch = formula_fail(mut s, mut sh, key, t(s.lang, .FormulaError))
+    (RenderSlot.Idle, ch)
+}
+
+/// Advances the background formula render: joins a finished worker, uploads its bitmap, and
+/// starts the next pending formula when the slot is free. Returns true when visible state changed.
+pub fn poll_formula_render(mut slot: RenderSlot, mut s: State, mut sh: ui.Window, now_ns: u64) -> bool
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Process, std.sys.Env, ui.WindowHost } {
+    let _ = now_ns
+    let changed = false
+    let busy = false
+    let cur = std.mem.replace(mut slot, RenderSlot.Idle)
+    match cur {
+        .Idle => {}
+        .Busy(t) => {
+            if std.sys.Thread.is_finished(t) {
+                let ok = std.sys.Thread.join(move t)
+                if formula_finish_job(mut s, mut sh, ok) { changed = true }
+            } else {
+                let prev = std.mem.replace(mut slot, RenderSlot.Busy(move t))
+                close_render_slot(prev)
+                busy = true
+            }
+        }
+    }
+    if busy { return changed }
+    let (next, ch2) = if s.formula.want_render {
+        s.formula.want_render = false
+        let key = s.formula.key.clone()
+        formula_dispatch(mut s, mut sh, key)
+    } else {
+        (RenderSlot.Idle, false)
+    }
+    let prev = std.mem.replace(mut slot, move next)
+    close_render_slot(prev)
+    changed || ch2
+}

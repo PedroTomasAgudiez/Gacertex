@@ -24,6 +24,13 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
   (`Ctrl+C`/`X`/`V`/`A`) y deshacer/rehacer (`Ctrl+Z`/`Ctrl+Y`). El botón *Esquema* de la cabecera
   del editor despliega el índice de secciones; al hacer clic en una entrada, el cursor salta a esa
   línea y el editor se desplaza hasta mostrarla.
+- **Vista previa de fórmulas en vivo**: mientras editas dentro de una fórmula LaTeX (`$…$`,
+  `$$…$$`, `\(…\)`, `\[…\]` o entornos como `equation`, `align`, `gather`, `multline`,
+  `eqnarray` o `displaymath`) aparece una pestaña flotante junto a la fórmula con un prerrender de
+  cómo quedará. Se compila con `latex` + `dvipng` en segundo plano tras una breve pausa, se guarda
+  en caché y se muestra sobre una pequeña hoja de papel clara en ambos temas. Si la fórmula está
+  incompleta avisa con «Fórmula incompleta»; si no hay TeX Live, con «Sin TeX Live». La pestaña
+  solo se muestra mientras el editor tiene el foco y el cursor sigue dentro de la fórmula.
 - **Editor + vista previa** en dos paneles: escribes a la izquierda y ves la página compilada a la
   derecha, con navegación de páginas y zoom del 45 % al 400 %. El 100 % ajusta la página al ancho
   del panel; al ampliar más, la página se puede arrastrar con el ratón (o desplazar en horizontal
@@ -62,21 +69,21 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 |---|---|
 | ![Menu](docs/screenshots/menu.png) | ![Templates](docs/screenshots/templates.png) |
 
-| Espacio de trabajo (papel) | Diagnósticos |
-|---|---|
-| ![Workspace paper](docs/screenshots/editor-light.png) | ![Diagnostics](docs/screenshots/diagnostics.png) |
-
 | Espacio de trabajo (tinta) | Esquema de secciones |
 |---|---|
 | ![Workspace ink](docs/screenshots/editor-dark.png) | ![Outline](docs/screenshots/outline.png) |
+
+| Vista previa de fórmula | Diagnósticos |
+|---|---|
+| ![Formula preview](docs/screenshots/formula.png) | ![Diagnostics](docs/screenshots/diagnostics.png) |
 
 ### Requisitos
 
 - Windows 10/11 x86-64.
 - [Blood](https://github.com/anomalyco/blood) 0.0.30 o posterior, con LLVM/Clang y las bibliotecas
   MSVC/Windows SDK (consulta [docs/windows-bootstrap.md](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md)).
-- [TeX Live](https://tug.org/texlive/) con `latexmk`, `pdftoppm`, `pdfinfo` y `synctex` en el
-  `PATH` (probado con TeX Live 2026). GacerTex también busca `latexmk.exe` en
+- [TeX Live](https://tug.org/texlive/) con `latexmk`, `pdftoppm`, `pdfinfo`, `synctex`, `latex` y
+  `dvipng` en el `PATH` (probado con TeX Live 2026). GacerTex también busca `latexmk.exe` en
   `C:\texlive\<año>\bin\windows`.
 
 ### Ejecutar
@@ -84,7 +91,7 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 Desde la raíz del repositorio:
 
 ```powershell
-blood test                                   # 69 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 80 pruebas (incluye compilación real con TeX Live)
 blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
@@ -95,7 +102,8 @@ La primera ejecución copia las fuentes incluidas (`assets/fonts`) a
 directorio. Si las fuentes no se encuentran, se usan `Segoe UI Variable` y `Cascadia Mono`.
 
 Abre `examples/articulo.tex` desde la portada o con `.\build\gacertex.exe --open examples\articulo.tex --compile`
-para ver el flujo completo.
+para ver el flujo completo, o `examples/formulas.tex` (por ejemplo con `--formula`) para probar la
+vista previa de fórmulas en vivo.
 
 ### Uso
 
@@ -109,7 +117,9 @@ para ver el flujo completo.
   06 Plantillas · 07 Motor · 08 Tema · 09 Idioma`.
 - **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
-  editor se desplaza para mantener visible el cursor.
+  editor se desplaza para mantener visible el cursor. Si el cursor está dentro de una fórmula,
+  aparece la pestaña *Fórmula* con su prerrender; se oculta al salir de la fórmula, abrir el menú o
+  perder el foco del editor.
 - **Vista previa**: `−` y `+` cambian el zoom en pasos del 15 % (hasta 400 %); con más del 100 %
   puedes arrastrar la página horizontalmente o usar un gesto horizontal del trackpad; hacer clic en
   el porcentaje restablece el 100 % (ajuste al ancho). La calidad de rasterizado sube con el zoom.
@@ -126,39 +136,45 @@ para ver el flujo completo.
 
 - `main.blood`: bucle propio sobre `ui.Scene`/`ui.Window` (necesario para subir páginas PDF a la
   GPU y alternar el tema nativo), reloj de pared para los temporizadores, desplazamiento del editor
-  hasta el cursor y flags de desarrollo.
+  hasta el cursor, hilo de renderizado de fórmulas y flags de desarrollo.
 - `state.blood`: `State`, `Msg`, `MenuAction`, la función pura `app_on`, el modelo del editor
-  (selección, teclado, portapapeles, esquema, SyncTeX) y `reveal_editor_caret`.
-- `views.blood`: dibujo declarativo (cabecera, portada, hoja inferior, paneles, esquema, vista
-  previa, diagnósticos, avisos).
+  (selección, teclado, portapapeles, esquema, SyncTeX), `sync_formula_preview` y
+  `reveal_editor_caret`.
+- `views.blood`: dibujo declarativo (cabecera, portada, hoja inferior, paneles, esquema, pestaña
+  flotante de fórmula, vista previa, diagnósticos, avisos).
 - `editor_view.blood` + `editor_core.blood`: editor de código propio (filas ajustadas, números de
   línea, resaltado por tokens, selección y cursor) y matemáticas puras de ajuste/cursor sobre
   `ui.doc.Document`.
-- `latex_syntax.blood` + `latex_outline.blood`: tokenizador LaTeX y analizador de secciones.
+- `latex_syntax.blood` + `latex_outline.blood` + `latex_math.blood`: tokenizador LaTeX, analizador
+  de secciones y detector de tramos matemáticos (`$…$`, `$$…$$`, `\(…\)`, `\[…\]` y entornos) con
+  generación del documento TeX independiente para cada fórmula.
+- `formula_render.blood`: renderizado en segundo plano con `latex` + `dvipng` en un hilo propio,
+  subida a la GPU y caché de PNG transparentes en `%LOCALAPPDATA%\GacerTex\formula\cache`.
 - `effects.blood`: fuentes, preferencias, diálogos nativos (`ui.desktop`), guardar/abrir/exportar,
   compilación síncrona con `latexmk`, compilación automática al guardar, rasterizado con
   `pdftoppm` + `image.decode` + subida GPU y SyncTeX (`synctex view`/`edit`).
 - `theme.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`, `latex_templates.blood`,
-  `settings.blood`: paleta y tipografía, textos ES/EN, argumentos de `latexmk`/SyncTeX, analizador
-  de registros, plantillas y códec de preferencias.
+  `settings.blood`: paleta y tipografía, textos ES/EN, argumentos de `latexmk`/SyncTeX/`latex`/
+  `dvipng`, analizador de registros, plantillas y códec de preferencias.
 
 Pruebas: `ui_tests.blood` conduce la interfaz real sin ventana (`ui.FakeShell` + `ui.OutlineText`)
 y `integration_tests.blood` compila documentos reales con TeX Live en directorios temporales y
-comprueba guardado, compilación y SyncTeX de ida y vuelta.
+comprueba guardado, compilación, SyncTeX de ida y vuelta y rasterizado de fórmulas.
 
 #### Flags de desarrollo
 
-`--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--menu`,
-`--templates`, `--ink`, `--en`, `--fresh` (ignora los ajustes guardados), `--hover <x> <y>` (simula
-el puntero para capturas), `--zoom <pct>` y `--pan <pt>` (vista previa ampliada). Se usaron para
-generar las imágenes de `docs/screenshots`.
+`--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--formula` (coloca el
+cursor en una fórmula para la captura), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignora
+los ajustes guardados), `--hover <x> <y>` (simula el puntero para capturas), `--zoom <pct>` y
+`--pan <pt>` (vista previa ampliada). Se usaron para generar las imágenes de `docs/screenshots`.
 
 ### Estado y siguientes pasos
 
-GacerTex está en desarrollo (v0.2.0). Esta versión cubre el editor avanzado (resaltado LaTeX con
-números de línea, esquema de secciones, compilación automática al guardar y SyncTeX bidireccional),
-la compilación, los diagnósticos y la vista previa con la estética editorial. Siguiente paso
-previsto: proyectos multi-archivo (`\input`/`\include` y varios documentos por carpeta).
+GacerTex está en desarrollo (v0.3.0). Esta versión cubre el editor avanzado (resaltado LaTeX con
+números de línea, esquema de secciones, vista previa de fórmulas en vivo, compilación automática al
+guardar y SyncTeX bidireccional), la compilación, los diagnósticos y la vista previa con la
+estética editorial. Siguiente paso previsto: proyectos multi-archivo (`\input`/`\include` y varios
+documentos por carpeta).
 
 ### Créditos y licencia
 
@@ -184,6 +200,13 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
   braces, math and comments, soft wrap, mouse selection, clipboard (`Ctrl+C`/`X`/`V`/`A`) and
   undo/redo (`Ctrl+Z`/`Ctrl+Y`). The *Outline* button in the editor header opens the section
   outline; clicking an entry jumps to that line and scrolls the editor to reveal it.
+- **Live formula preview**: while editing inside a LaTeX formula (`$…$`, `$$…$$`, `\(…\)`,
+  `\[…\]` or environments such as `equation`, `align`, `gather`, `multline`, `eqnarray` or
+  `displaymath`) a floating tab appears next to the formula with a prerender of how it will look.
+  It compiles with `latex` + `dvipng` in the background after a short pause, caches the result and
+  draws it on a small light paper slip in both themes. Incomplete formulas show “Incomplete
+  formula”; missing TeX Live shows “No TeX Live”. The tab is visible only while the editor is
+  focused and the caret stays inside the formula.
 - **Editor + preview** in two panes: write on the left, see the compiled page on the right, with
   page navigation and zoom from 45 % to 400 %. 100 % fits the page to the pane width; beyond that
   the page can be dragged with the mouse (or scrolled horizontally with a trackpad/wheel) and a
@@ -214,15 +237,16 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 - Windows 10/11 x86-64.
 - [Blood](https://github.com/anomalyco/blood) 0.0.30 or newer with LLVM/Clang and the MSVC/Windows
   SDK libraries (see [docs/windows-bootstrap.md](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md)).
-- [TeX Live](https://tug.org/texlive/) with `latexmk`, `pdftoppm`, `pdfinfo` and `synctex` on
-  `PATH` (tested with TeX Live 2026). GacerTex also probes `C:\texlive\<year>\bin\windows`.
+- [TeX Live](https://tug.org/texlive/) with `latexmk`, `pdftoppm`, `pdfinfo`, `synctex`, `latex`
+  and `dvipng` on `PATH` (tested with TeX Live 2026). GacerTex also probes
+  `C:\texlive\<year>\bin\windows`.
 
 ### Run
 
 From the repository root:
 
 ```powershell
-blood test                                   # 69 tests (includes real TeX Live compilation)
+blood test                                   # 80 tests (includes real TeX Live compilation)
 blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
@@ -233,7 +257,8 @@ On first launch the bundled fonts (`assets/fonts`) are copied to
 font files are found, `Segoe UI Variable` and `Cascadia Mono` are used instead.
 
 Open `examples/articulo.tex` from the home view, or run
-`.\build\gacertex.exe --open examples\articulo.tex --compile`, to see the full flow.
+`.\build\gacertex.exe --open examples\articulo.tex --compile`, to see the full flow, or
+`examples/formulas.tex` (for instance with `--formula`) to try the live formula preview.
 
 ### Usage
 
@@ -247,7 +272,8 @@ Open `examples/articulo.tex` from the home view, or run
   07 Engine · 08 Theme · 09 Language`.
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
-  caret visible.
+  caret visible. When the caret is inside a formula, the *Formula* tab appears with its prerender;
+  it hides when leaving the formula, opening the menu or blurring the editor.
 - **Preview**: `−` and `+` change zoom in 15 % steps (up to 400 %); past 100 % you can drag the page
   horizontally or use a horizontal trackpad gesture; clicking the percentage resets to 100 % (fit
   to pane width). Raster resolution follows the zoom so text stays sharp. The *SyncTeX* button does
@@ -262,39 +288,44 @@ Open `examples/articulo.tex` from the home view, or run
 ### How it is built
 
 - `main.blood`: a custom loop over `ui.Scene`/`ui.Window` (needed to upload PDF pages to the GPU
-  and switch the native theme), a wall clock for timers, editor caret scrolling and development
-  flags.
+  and switch the native theme), a wall clock for timers, editor caret scrolling, the formula
+  renderer thread and development flags.
 - `state.blood`: `State`, `Msg`, `MenuAction`, the pure `app_on` update, the editor model
-  (selection, keyboard, clipboard, outline, SyncTeX) and `reveal_editor_caret`.
-- `views.blood`: declarative drawing (header, home, bottom sheet, panes, outline, preview,
-  diagnostics, toast).
+  (selection, keyboard, clipboard, outline, SyncTeX), `sync_formula_preview` and
+  `reveal_editor_caret`.
+- `views.blood`: declarative drawing (header, home, bottom sheet, panes, outline, floating formula
+  tab, preview, diagnostics, toast).
 - `editor_view.blood` + `editor_core.blood`: custom code editor (wrapped rows, line numbers,
   token highlighting, selection and caret) plus pure wrap/caret math over `ui.doc.Document`.
-- `latex_syntax.blood` + `latex_outline.blood`: LaTeX tokenizer and section outline parser.
+- `latex_syntax.blood` + `latex_outline.blood` + `latex_math.blood`: LaTeX tokenizer, section
+  outline parser and math-span detector (`$…$`, `$$…$$`, `\(…\)`, `\[…\]` and environments) with
+  standalone TeX document generation for each formula.
+- `formula_render.blood`: background `latex` + `dvipng` rendering on a dedicated thread, GPU
+  upload and a transparent PNG cache under `%LOCALAPPDATA%\GacerTex\formula\cache`.
 - `effects.blood`: fonts, preferences, native dialogs (`ui.desktop`), save/open/export, synchronous
   `latexmk` builds, build on save, `pdftoppm` + `image.decode` + GPU upload rasterization and
   SyncTeX (`synctex view`/`edit`).
 - `theme.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`, `latex_templates.blood`,
-  `settings.blood`: palette and typography, ES/EN strings, `latexmk`/SyncTeX arguments, log parser,
-  templates and preferences codec.
+  `settings.blood`: palette and typography, ES/EN strings, `latexmk`/SyncTeX/`latex`/`dvipng`
+  arguments, log parser, templates and preferences codec.
 
 Tests: `ui_tests.blood` drives the real UI headlessly (`ui.FakeShell` + `ui.OutlineText`) and
 `integration_tests.blood` compiles real documents with TeX Live in temporary directories and checks
-saving, builds and two-way SyncTeX.
+saving, builds, two-way SyncTeX and formula rasterization.
 
 #### Development flags
 
-`--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--menu`,
-`--templates`, `--ink`, `--en`, `--fresh` (ignore saved preferences), `--hover <x> <y>` (simulate
-the pointer for captures), `--zoom <pct>` and `--pan <pt>` (zoomed preview). They were used to
-produce `docs/screenshots`.
+`--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--formula` (place the
+caret inside a formula for the capture), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignore
+saved preferences), `--hover <x> <y>` (simulate the pointer for captures), `--zoom <pct>` and
+`--pan <pt>` (zoomed preview). They were used to produce `docs/screenshots`.
 
 ### Status and roadmap
 
-GacerTex is in development (v0.2.0). This version covers the advanced editor (LaTeX highlighting
-with line numbers, section outline, build on save and two-way SyncTeX), builds, diagnostics and
-preview with the editorial look. Planned next: multi-file projects (`\input`/`\include` and
-several documents per folder).
+GacerTex is in development (v0.3.0). This version covers the advanced editor (LaTeX highlighting
+with line numbers, section outline, live formula preview, build on save and two-way SyncTeX),
+builds, diagnostics and preview with the editorial look. Planned next: multi-file projects
+(`\input`/`\include` and several documents per folder).
 
 ### Credits and license
 

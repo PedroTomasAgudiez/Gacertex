@@ -154,6 +154,35 @@ pub fn parse_synctex_line(output: str) -> Option<u64> {
     .None
 }
 
+/// Rasterization DPI for formula preview PNGs (2.5x supersampled for the on-screen tab).
+pub const FORMULA_DPI: u64 = 240u64;
+
+/// `latex` arguments compiling the standalone formula document into `out_dir`.
+pub fn latex_formula_args(tex_path: str, out_dir: str) -> Vec<str> {
+    [
+        "-interaction=nonstopmode"
+        "-halt-on-error"
+        "-no-shell-escape"
+        "-output-directory=$out_dir"
+        tex_path.clone()
+    ]
+}
+
+/// `dvipng` arguments rasterizing the formula DVI to a transparent, tightly cropped PNG.
+pub fn dvipng_args(dvi_path: str, png_path: str, dpi: u64) -> Vec<str> {
+    [
+        "-D"
+        "$dpi"
+        "-T"
+        "tight"
+        "-bg"
+        "Transparent"
+        "-o"
+        png_path.clone()
+        dvi_path.clone()
+    ]
+}
+
 pub fn parse_pdf_page_count(pdfinfo_output: str) -> u64 {
     for line in pdfinfo_output.split("\n") {
         let l = line.trim()
@@ -217,6 +246,23 @@ test "synctex argument builders and output parsers" {
     let edit_out = "SyncTeX result begin\nOutput:a.pdf\nInput:c:/docs/a.tex\nLine:21\nColumn:-1\nSyncTeX result end\n"
     assert parse_synctex_line(edit_out) == .Some(21u64)
     assert parse_synctex_line("") is .None
+}
+
+test "formula latex and dvipng arguments" {
+    let la = latex_formula_args("C:\\cache\\formula.tex", "C:\\cache")
+    assert la.len() == 5u64
+    assert la[0] == "-interaction=nonstopmode"
+    assert la[1] == "-halt-on-error"
+    assert la[2] == "-no-shell-escape"
+    assert la[3] == "-output-directory=C:\\cache"
+    assert la[4] == "C:\\cache\\formula.tex"
+    let da = dvipng_args("C:\\cache\\formula.dvi", "C:\\cache\\formula.png", FORMULA_DPI)
+    assert da.len() == 9u64
+    assert da[0] == "-D" && da[1] == "240"
+    assert da[2] == "-T" && da[3] == "tight"
+    assert da[4] == "-bg" && da[5] == "Transparent"
+    assert da[6] == "-o" && da[7] == "C:\\cache\\formula.png"
+    assert da[8] == "C:\\cache\\formula.dvi"
 }
 
 test "pdfinfo pages line parses" {

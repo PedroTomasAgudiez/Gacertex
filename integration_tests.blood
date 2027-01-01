@@ -107,6 +107,40 @@ test "sync_forward_now and sync_inverse_now round-trip through real SyncTeX data
     }
 }
 
+test "render_formula_job rasterizes a LaTeX formula to a transparent PNG" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("gacertex-formula")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let tex_bin = find_tex_bin()
+        assert tex_bin.len() > 0u64
+        let root = td.join("formula")?
+        let png_path = join_path(root.clone(), "formula.png")
+        let source = formula_document(.Equation, true, "\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}.")
+        let job = FormulaRenderJob {
+            tex_bin: tex_bin.clone(), work_dir: root.clone(),
+            tex_path: join_path(root.clone(), "formula.tex"),
+            dvi_path: join_path(root.clone(), "formula.dvi"),
+            png_path: png_path.clone(), source,
+        }
+        assert render_formula_job(move job)
+        let bytes: Vec<u8> = std.sys.Fs.read(png_path.clone())?
+        assert bytes.len() > 100u64
+        let pixels: Vec<u8> = []
+        let hdr = image.decode_into(bytes.view_of(), image.Caps.default(), mut pixels)?
+        assert hdr.w.to_u64() > 20u64 && hdr.h.to_u64() > 10u64
+        // Invalid math must fail cleanly so the tab can show its error state.
+        let bad_root = td.join("bad")?
+        let bad = FormulaRenderJob {
+            tex_bin, work_dir: bad_root.clone(),
+            tex_path: join_path(bad_root.clone(), "formula.tex"),
+            dvi_path: join_path(bad_root.clone(), "formula.dvi"),
+            png_path: join_path(bad_root, "formula.png"),
+            source: formula_document(.None, false, "\\frac{1}{"),
+        }
+        assert !render_formula_job(move bad)
+    }
+}
+
 test "compile_now reports a LaTeX error with its source line" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("gacertex-bad")?
