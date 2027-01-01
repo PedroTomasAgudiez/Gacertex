@@ -1,0 +1,41 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{hyperref}
+
+\title{Tipografía editorial y herramientas}
+\author{Pedro Tomás \\ GacerTex}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Una nota breve sobre cómo una retícula estricta, el contraste puro entre negro y papel y una
+tipografía ajustada convierten un editor de LaTeX en un lugar tranquilo para escribir.
+\end{abstract}
+
+\section{Introducción}
+Escribir matemáticas en \LaTeX{} es escribir estructura. Una fórmula en línea como
+$e^{i\pi} + 1 = 0$ convive con párrafos claros y listas breves:
+
+\begin{itemize}
+\item Números de línea y márgenes generosos.
+\item Una vista previa que ocupa su propio espacio.
+\item Atajos que no interrumpen: \texttt{Ctrl + Enter} para compilar.
+\end{itemize}
+
+\section{Una fórmula}
+La suma de los primeros $n$ enteros positivos se escribe sin ambigüedad:
+\begin{equation}
+\sum_{k=1}^{n} k = \frac{n(n+1)}{2}.
+\end{equation}
+
+\section{Conclusión}
+El documento se compila con \texttt{latexmk -pdf} y se previsualiza al instante. Las tildes,
+las eñes y los signos de apertura —¿como aquí?— funcionan sin ajustes adicionales.
+
+\end{document}

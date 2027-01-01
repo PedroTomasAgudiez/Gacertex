@@ -1,0 +1,36 @@
+# GacerTex
+
+Native Windows LaTeX editor written in Blood (`package.blood` + `.blood` files). Editorial UI
+inspired by wearetwoo.com/menu: Inter Tight display type, paper/ink palettes, hairlines, a
+bottom sheet menu that peeks and expands on hover, and recent documents with hover thumbnails.
+
+## Workflow
+
+- Run `blood check` and `blood test` after edits. `blood test` includes real TeX Live integration
+  tests in `integration_tests.blood` (takes ~20 s).
+- `blood lint` must stay at 0 findings (all catch arms name their failures).
+- Build: `blood build gacertex.main -o build\gacertex.exe` (run from the repo root so
+  `assets/fonts` is found; fonts are also cached under `%LOCALAPPDATA%\GacerTex\fonts`).
+- Headless UI tests live in `ui_tests.blood` (`ui.FakeShell` + `ui.OutlineText`).
+
+## Layout
+
+| File | Role |
+|---|---|
+| `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, dev flags (`--shot`, `--open`, `--compile`, `--menu`, `--templates`, `--ink`, `--en`, `--fresh`, `--hover`) |
+| `state.blood` | `State`, `Msg`, `MenuAction`, pure `app_on` update; document install, diagnostics jump |
+| `views.blood` | pure draw: header, home/recent list, bottom sheet, editor/preview panes, diagnostics, toast |
+| `effects.blood` | fonts, preferences, native dialogs (`ui.desktop`), save/open/export, `compile_now`, `rasterize_now`, thumbnail cache |
+| `theme.blood` / `i18n.blood` | paper/ink palettes, type scale, face slots; Spanish/English strings |
+| `latex_engine.blood` / `latex_log.blood` / `latex_templates.blood` / `settings.blood` | pure latexmk args, log parser, bilingual templates, prefs codec |
+| `assets/fonts/` | bundled Inter Tight + JetBrains Mono (SIL OFL, licenses alongside) |
+
+## Conventions
+
+- Draw functions are pure: no I/O or state mutation. Update (`app_on`) only sets flags on `State`;
+  `run_effects` performs I/O, process spawns and image uploads between frames.
+- Never drop errors silently: catch arms name `std.sys.IoError`, `std.Malformed`,
+  `image.Error.*` or `ui.desktop.Error.*`.
+- Use the owner packages (`ui`, `ui.tokens`, `ui.doc`, `ui.authority`, `ui.desktop`, `image`, `motion`)
+  instead of duplicating helpers.
+- UI strings go through `i18n.blood`; colors and type sizes through `theme.blood`.

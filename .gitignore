@@ -1,0 +1,16 @@
+.blood/
+build/
+target/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/gacertex
+
+*.bak*
+indent.log
+*.aux
+

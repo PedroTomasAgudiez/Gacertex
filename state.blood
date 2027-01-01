@@ -1,0 +1,520 @@
+/// Application state, messages, and the pure update function for GacerTex.
+namespace gacertex
+
+@derive(Copy, Eq) pub enum Screen { Home, Edit }
+@derive(Copy, Eq) pub enum SheetView { Menu, Templates }
+@derive(Copy, Eq) pub enum CompileStatus { Never, Running, Ok, Failed }
+
+@derive(Copy, Eq) pub enum MenuAction {
+    NewDoc
+    Open
+    Save
+    Compile
+    ExportPdf
+    Templates
+    CycleEngine
+    ToggleTheme
+    ToggleLang
+    Close
+    Back
+    Template(TemplateKind)
+}
+
+pub struct Doc {
+    pub book: ui.SharedDocument
+    pub owner: ui.authority.Owner
+    pub path: Option<str>
+    pub name: str
+    pub saved_rev: u64
+    pub dirty: bool
+}
+
+@derive(Copy)
+pub struct PageImage {
+    pub id: ui.ImageId
+    pub w: u64
+    pub h: u64
+}
+
+pub struct PreviewState {
+    pub has_pdf: bool = false
+    pub pdf_path: str = ""
+    pub log_path: str = ""
+    pub build_dir: str = ""
+    pub pages: u64 = 0u64
+    pub page: u64 = 1u64
+    pub zoom: f32 = 1.0
+    pub image: Option<PageImage> = .None
+    pub want_raster: bool = false
+}
+
+pub enum Msg {
+    Boot
+    EditDoc(ui.EditorChange)
+    MenuToggle
+    MenuClose
+    Menu(MenuAction)
+    RevealStep(u64)
+    HomeReveal(u64)
+    GoHome
+    NewDoc
+    OpenDialog
+    OpenRecent(u64)
+    Save
+    SaveAs
+    Compile
+    ExportPdf
+    PagePrev
+    PageNext
+    ZoomIn
+    ZoomOut
+    OpenDiag(u64)
+    ToggleTheme
+    ToggleLang
+    CycleEngine
+    ToastExpire(u64)
+}
+
+pub struct State {
+    pub screen: Screen = .Home
+    pub lang: Lang = .Es
+    pub theme: ThemeKind = .Paper
+    /// Theme currently applied to the native window (kept in sync by `run_effects`).
+    pub applied_theme: ThemeKind = .Paper
+    pub engine: Engine = .LatexmkPdf
+    pub recent: Vec<str> = []
+    pub doc: Doc
+    /// Suggested file name for the save dialog when the document came from a template.
+    pub suggested_name: str = ""
+    pub preview: PreviewState = PreviewState {}
+    pub diagnostics: Vec<Diagnostic> = []
+    pub compile_status: CompileStatus = .Never
+    pub compile_note: str = ""
+    pub sheet_open: bool = false
+    pub sheet_view: SheetView = .Menu
+    pub reveal: u64 = 0u64
+    pub toast: str = ""
+    pub toast_seq: u64 = 0u64
+    pub thumbs: Vec<Option<ui.ImageId>> = []
+    pub garbage_image: Option<ui.ImageId> = .None
+    // Flags consumed once by the effects runner in effects.blood.
+    pub want_open_dialog: bool = false
+    pub want_save_dialog: bool = false
+    pub pending_open: Option<str> = .None
+    pub pending_save: bool = false
+    pub compile_after_save: bool = false
+    pub want_compile: bool = false
+    pub want_export: bool = false
+    pub want_prefs_save: bool = false
+    pub want_thumbs: bool = false
+    pub settings_loaded: bool = false
+    // Staggered entrance animation for the home list.
+    pub home_reveal: u64 = 0u64
+    // TeX Live bin directory once located.
+    pub tex_bin: str = ""
+    pub doc_seq: u64 = 0u64
+}
+
+pub fn new_state(move initial: str) -> Option<State> {
+    let .Some(book) = ui.SharedDocument.new(ui.key("book-0"), initial, ui.doc.HistoryLimit {}, 4u64) else { return .None }
+    let .Some(owner) = book.mount(ui.key("pane-0"), 1u64) else { return .None }
+    let doc = Doc { book, owner, path: .None, name: "", saved_rev: 0u64, dirty: false }
+    .Some(State { doc })
+}
+
+pub fn menu_rows(view: SheetView) -> u64 {
+    match view {
+        .Menu => 9u64
+        .Templates => 4u64
+    }
+}
+
+pub fn two_digits(n: u64) -> str {
+    if n < 10u64 { "0${n}" } else { "${n}" }
+}
+
+/// 1.0 means "fit the preview pane width"; smaller values shrink the page further.
+pub fn clamp_zoom(z: f32) -> f32 {
+    if z < 0.45 { 0.45 } else if z > 1.0 { 1.0 } else { z }
+}
+
+/// `C:\docs\uno.tex` -> `C:\docs` (empty when there is no parent folder).
+pub fn dir_label(path: str) -> str {
+    let trimmed = path.trim()
+    if std.path.parent_view_in(.Windows, trimmed) is .Some(parent) { parent.to_owned() } else { "" }
+}
+
+/// `C:\docs\uno.tex` -> `uno.tex`.
+pub fn file_label(path: str) -> str {
+    try { std.path.file_name_in(.Windows, path.trim())? } catch { std.NotFound { .. } => path.clone() }
+}
+
+pub fn set_toast(mut s: State, move text: str) {
+    s.toast = text
+    s.toast_seq += 1u64
+}
+
+/// Frees the current preview image handle lazily (the effects runner calls `release_image`).
+pub fn drop_preview_image(mut s: State) {
+    if s.preview.image is .Some(pg) {
+        s.garbage_image = .Some(pg.id)
+    }
+    s.preview.image = .None
+}
+
+/// Replaces the open document with `text`, resetting preview and diagnostics. Starts on the editor.
+pub fn install_doc(mut s: State, move path: Option<str>, move name: str, move text: str) {
+    s.doc_seq += 1u64
+    let .Some(book) = ui.SharedDocument.new(ui.key("book-${s.doc_seq}"), text, ui.doc.HistoryLimit {}, 4u64) else { return }
+    let .Some(owner) = book.mount(ui.key("pane-${s.doc_seq}"), 1u64) else { return }
+    drop_preview_image(mut s)
+    s.doc = Doc { book, owner, path, name, saved_rev: 0u64, dirty: false }
+    s.suggested_name = ""
+    s.preview = PreviewState {}
+    s.diagnostics = []
+    s.compile_status = .Never
+    s.compile_note = ""
+    s.screen = .Edit
+    s.sheet_open = false
+    s.sheet_view = .Menu
+    s.compile_after_save = false
+}
+
+fn request_new(mut s: State, kind: TemplateKind) {
+    if s.screen == .Edit && s.doc.dirty {
+        set_toast(mut s, t(s.lang, .DiscardHint))
+        return
+    }
+    install_doc(mut s, .None, t(s.lang, .Untitled), template_source(kind, s.lang))
+    s.suggested_name = template_file_name(kind, s.lang)
+}
+
+fn request_open(mut s: State) {
+    if s.screen == .Edit && s.doc.dirty {
+        set_toast(mut s, t(s.lang, .DiscardHint))
+        return
+    }
+    s.want_open_dialog = true
+}
+
+fn request_save(mut s: State) {
+    if s.screen != .Edit { return }
+    if s.doc.path is .Some(_) {
+        s.pending_save = true
+    } else {
+        s.want_save_dialog = true
+        s.compile_after_save = false
+    }
+}
+
+fn request_compile(mut s: State) {
+    if s.screen != .Edit { return }
+    if s.doc.path is .None {
+        s.want_save_dialog = true
+        s.compile_after_save = true
+        return
+    }
+    s.want_compile = true
+}
+
+fn request_export(mut s: State) {
+    if s.preview.has_pdf {
+        s.want_export = true
+    } else {
+        set_toast(mut s, t(s.lang, .ErrorNoPdf))
+    }
+}
+
+fn goto_diagnostic(mut s: State, i: u64) {
+    if i >= s.diagnostics.len() { return }
+    let line = s.diagnostics[i].line
+    if line == 0u64 { return }
+    let off = line_start_offset(s.doc.book.text(), line)
+    let rev = s.doc.book.rev()
+    let _ = s.doc.book.position(s.doc.owner, rev, ui.doc.Selection { anchor: off, caret: off }, 0.0)
+}
+
+fn schedule_sheet_reveal(view: SheetView, mut cmds: ui.Cmds<Msg>) {
+    let n = menu_rows(view)
+    for i in 0..n {
+        cmds.after(std.time.millis((45u64 * i).to_i64()), .RevealStep(i))
+    }
+}
+
+fn schedule_home_reveal(s: State, mut cmds: ui.Cmds<Msg>) {
+    let n = std.num.min<u64>(s.recent.len(), 10u64)
+    for i in 0..n {
+        cmds.after(std.time.millis((55u64 * i).to_i64()), .HomeReveal(i))
+    }
+}
+
+pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let old_seq = s.toast_seq
+    match move msg {
+        .Boot => {
+            if s.screen == .Home {
+                s.home_reveal = 0u64
+                schedule_home_reveal(s, mut cmds)
+            }
+        }
+        .EditDoc(change) => {
+            if s.doc.book.apply_change(change) is .Some(_) {
+                s.doc.dirty = true
+            }
+        }
+        .MenuToggle => {
+            if s.sheet_open {
+                s.sheet_open = false
+                s.sheet_view = .Menu
+            } else {
+                s.sheet_open = true
+                s.reveal = 0u64
+                schedule_sheet_reveal(s.sheet_view, mut cmds)
+            }
+        }
+        .MenuClose => {
+            s.sheet_open = false
+            s.sheet_view = .Menu
+        }
+        .Menu(action) => {
+            match action {
+                .Close => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                }
+                .Back => {
+                    s.sheet_view = .Menu
+                    s.reveal = 0u64
+                    schedule_sheet_reveal(SheetView.Menu, mut cmds)
+                }
+                .Templates => {
+                    s.sheet_view = .Templates
+                    s.reveal = 0u64
+                    schedule_sheet_reveal(SheetView.Templates, mut cmds)
+                }
+                .Template(kind) => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    request_new(mut s, kind)
+                }
+                .NewDoc => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    request_new(mut s, .Article)
+                }
+                .Open => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    request_open(mut s)
+                }
+                .Save => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    request_save(mut s)
+                }
+                .Compile => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    request_compile(mut s)
+                }
+                .ExportPdf => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    request_export(mut s)
+                }
+                .CycleEngine => {
+                    s.engine = s.engine.next()
+                    s.want_prefs_save = true
+                }
+                .ToggleTheme => {
+                    s.theme = s.theme.toggled()
+                    s.want_prefs_save = true
+                }
+                .ToggleLang => {
+                    s.lang = s.lang.toggled()
+                    s.want_prefs_save = true
+                }
+            }
+        }
+        .RevealStep(i) => {
+            if i + 1u64 > s.reveal { s.reveal = i + 1u64 }
+        }
+        .HomeReveal(i) => {
+            if i + 1u64 > s.home_reveal { s.home_reveal = i + 1u64 }
+        }
+        .GoHome => {
+            if s.screen == .Edit && s.doc.dirty {
+                set_toast(mut s, t(s.lang, .DiscardHint))
+            } else if s.screen == .Edit {
+                s.screen = .Home
+                s.home_reveal = 0u64
+                s.want_thumbs = true
+                schedule_home_reveal(s, mut cmds)
+            }
+        }
+        .NewDoc => request_new(mut s, .Article),
+        .OpenDialog => request_open(mut s),
+        .OpenRecent(i) => {
+            if i < s.recent.len() {
+                if s.screen == .Edit && s.doc.dirty {
+                    set_toast(mut s, t(s.lang, .DiscardHint))
+                } else {
+                    s.pending_open = .Some(s.recent[i].clone())
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                }
+            }
+        }
+        .Save => request_save(mut s),
+        .SaveAs => {
+            if s.screen == .Edit { s.want_save_dialog = true }
+        }
+        .Compile => {
+            s.sheet_open = false
+            s.sheet_view = .Menu
+            request_compile(mut s)
+        }
+        .ExportPdf => {
+            s.sheet_open = false
+            s.sheet_view = .Menu
+            request_export(mut s)
+        }
+        .PagePrev => {
+            if s.preview.page > 1u64 {
+                s.preview.page -= 1u64
+                s.preview.want_raster = true
+            }
+        }
+        .PageNext => {
+            if s.preview.page < s.preview.pages {
+                s.preview.page += 1u64
+                s.preview.want_raster = true
+            }
+        }
+        .ZoomIn => s.preview.zoom = clamp_zoom(s.preview.zoom * 1.15),
+        .ZoomOut => s.preview.zoom = clamp_zoom(s.preview.zoom / 1.15),
+        .OpenDiag(i) => goto_diagnostic(mut s, i),
+        .ToggleTheme => {
+            s.theme = s.theme.toggled()
+            s.want_prefs_save = true
+        }
+        .ToggleLang => {
+            s.lang = s.lang.toggled()
+            s.want_prefs_save = true
+        }
+        .CycleEngine => {
+            s.engine = s.engine.next()
+            s.want_prefs_save = true
+        }
+        .ToastExpire(seq) => {
+            if seq == s.toast_seq { s.toast = "" }
+        }
+    }
+    if s.toast_seq != old_seq {
+        cmds.after(std.time.millis(2800), .ToastExpire(s.toast_seq))
+    }
+    move cmds
+}
+
+test "two_digits pads only single digits" {
+    assert two_digits(0u64) == "00"
+    assert two_digits(9u64) == "09"
+    assert two_digits(10u64) == "10"
+    assert two_digits(123u64) == "123"
+}
+
+test "file and folder labels split windows paths" {
+    assert file_label("C:\\docs\\uno.tex") == "uno.tex"
+    assert dir_label("C:\\docs\\uno.tex") == "C:\\docs"
+    assert dir_label("uno.tex") == ""
+}
+
+test "zoom clamps at both ends" {
+    assert clamp_zoom(0.01) == 0.45
+    assert clamp_zoom(9.0) == 1.0
+    assert clamp_zoom(1.0) == 1.0
+    assert clamp_zoom(0.8) == 0.8
+}
+
+test "new state starts on home and is closable to welcome" {
+    let .Some(s) = new_state("hola") else { assert false; return }
+    assert s.screen == .Home
+    assert s.doc.dirty == false
+    assert menu_rows(.Menu) == 9u64
+    assert menu_rows(.Templates) == 4u64
+}
+
+test "new document installs template and marks workspace" {
+    let .Some(s) = new_state("x") else { assert false; return }
+    let cmds = ui.Cmds.new<Msg>()
+    let _ = app_on(mut s, Msg.NewDoc, move cmds)
+    assert s.screen == .Edit
+    assert s.doc.dirty == false
+    assert s.doc.book.text().contains("\\documentclass")
+    assert s.doc.path is .None
+}
+
+test "theme, language and engine cycle through app_on" {
+    let .Some(s) = new_state("x") else { assert false; return }
+    let _ = app_on(mut s, Msg.ToggleTheme, ui.Cmds.new<Msg>())
+    assert s.theme == .Ink && s.want_prefs_save
+    let _ = app_on(mut s, Msg.ToggleLang, ui.Cmds.new<Msg>())
+    assert s.lang == .En
+    let _ = app_on(mut s, Msg.CycleEngine, ui.Cmds.new<Msg>())
+    assert s.engine == .LatexmkXelatex
+}
+
+test "dirty document refuses new and open with a toast" {
+    let .Some(s) = new_state("x") else { assert false; return }
+    s.screen = .Edit
+    s.doc.dirty = true
+    let _ = app_on(mut s, Msg.NewDoc, ui.Cmds.new<Msg>())
+    assert s.toast == t(s.lang, .DiscardHint)
+    assert s.doc.dirty == true
+    let _ = app_on(mut s, Msg.OpenDialog, ui.Cmds.new<Msg>())
+    assert !s.want_open_dialog
+}
+
+test "compile on an unsaved document asks to save first" {
+    let .Some(s) = new_state("x") else { assert false; return }
+    let _ = app_on(mut s, Msg.NewDoc, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.Compile, ui.Cmds.new<Msg>())
+    assert s.want_save_dialog
+    assert s.compile_after_save
+    assert !s.want_compile
+}
+
+test "document with a path queues a compile and export needs a pdf" {
+    let .Some(s) = new_state("x") else { assert false; return }
+    let _ = app_on(mut s, Msg.NewDoc, ui.Cmds.new<Msg>())
+    s.doc.path = .Some("C:\\docs\\uno.tex")
+    let _ = app_on(mut s, Msg.Compile, ui.Cmds.new<Msg>())
+    assert s.want_compile
+    let _ = app_on(mut s, Msg.ExportPdf, ui.Cmds.new<Msg>())
+    assert !s.want_export
+    assert s.toast == t(s.lang, .ErrorNoPdf)
+}
+
+test "opening a diagnostic moves the editor selection to its line" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "uno\ndos\ntres")
+    s.diagnostics = [Diagnostic { severity: .Error, line: 2u64, message: "fallo" }]
+    let _ = app_on(mut s, Msg.OpenDiag(0u64), ui.Cmds.new<Msg>())
+    let .Some(pane) = s.doc.book.session(s.doc.owner) else { assert false; return }
+    assert pane.selection.caret == 4u64
+    assert pane.selection.anchor == 4u64
+}
+
+test "page navigation clamps to the document and requests a raster" {
+    let .Some(s) = new_state("x") else { assert false; return }
+    s.preview.pages = 3u64
+    s.preview.page = 1u64
+    let _ = app_on(mut s, Msg.PagePrev, ui.Cmds.new<Msg>())
+    assert s.preview.page == 1u64 && !s.preview.want_raster
+    let _ = app_on(mut s, Msg.PageNext, ui.Cmds.new<Msg>())
+    assert s.preview.page == 2u64 && s.preview.want_raster
+    s.preview.want_raster = false
+    s.preview.page = 3u64
+    let _ = app_on(mut s, Msg.PageNext, ui.Cmds.new<Msg>())
+    assert s.preview.page == 3u64 && !s.preview.want_raster
+}

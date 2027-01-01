@@ -1,0 +1,246 @@
+/// Starter documents for new files and the Templates sheet.
+namespace gacertex
+
+@derive(Copy, Eq) pub enum TemplateKind { Article, Report, Letter }
+
+pub const TEMPLATES: [TemplateKind; 3] = [
+    TemplateKind.Article,
+    TemplateKind.Report,
+    TemplateKind.Letter,
+]
+
+pub fn TemplateKind.title(kind: TemplateKind, lang: Lang) -> str {
+    match kind {
+        .Article => t(lang, .TemplateArticle)
+        .Report => t(lang, .TemplateReport)
+        .Letter => t(lang, .TemplateLetter)
+    }
+}
+
+pub fn TemplateKind.description(kind: TemplateKind, lang: Lang) -> str {
+    match kind {
+        .Article => t(lang, .TemplateArticleDesc)
+        .Report => t(lang, .TemplateReportDesc)
+        .Letter => t(lang, .TemplateLetterDesc)
+    }
+}
+
+pub fn template_source(kind: TemplateKind, lang: Lang) -> str {
+    match (kind, lang) {
+        (.Article, .Es) => ARTICLE_ES
+        (.Article, .En) => ARTICLE_EN
+        (.Report, .Es) => REPORT_ES
+        (.Report, .En) => REPORT_EN
+        (.Letter, .Es) => LETTER_ES
+        (.Letter, .En) => LETTER_EN
+    }
+}
+
+/// Suggested file name for a freshly saved template document.
+pub fn template_file_name(kind: TemplateKind, lang: Lang) -> str {
+    match (kind, lang) {
+        (.Article, .Es) => "articulo.tex"
+        (.Article, .En) => "article.tex"
+        (.Report, .Es) => "informe.tex"
+        (.Report, .En) => "report.tex"
+        (.Letter, .Es) => "carta.tex"
+        (.Letter, .En) => "letter.tex"
+    }
+}
+
+priv const ARTICLE_ES: str = r"\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{hyperref}
+
+\title{Título del artículo}
+\author{Tu nombre \\ Universidad}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Escribe aquí el resumen. Una o dos frases que expliquen la idea central.
+\end{abstract}
+
+\section{Introducción}
+Empieza a escribir. Las fórmulas en línea se escriben como $E = mc^2$ y las centradas así:
+\begin{equation}
+  \int_0^1 x^2 \, dx = \frac{1}{3}.
+\end{equation}
+
+\section{Desarrollo}
+\begin{itemize}
+  \item Primer punto.
+  \item Segundo punto.
+\end{itemize}
+
+\end{document}
+"
+
+priv const ARTICLE_EN: str = r"\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{hyperref}
+
+\title{Article title}
+\author{Your name \\ University}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Write your abstract here. One or two sentences stating the main idea.
+\end{abstract}
+
+\section{Introduction}
+Start writing. Inline math looks like $E = mc^2$ and display math like this:
+\begin{equation}
+  \int_0^1 x^2 \, dx = \frac{1}{3}.
+\end{equation}
+
+\section{Development}
+\begin{itemize}
+  \item First point.
+  \item Second point.
+\end{itemize}
+
+\end{document}
+"
+
+priv const REPORT_ES: str = r"\documentclass[11pt]{report}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{hyperref}
+
+\title{Informe}
+\author{Tu nombre}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\chapter{Introducción}
+Contexto y objetivos del informe.
+
+\section{Antecedentes}
+Lo que ya se sabe.
+
+\chapter{Desarrollo}
+\section{Metodología}
+Cómo se ha hecho el trabajo.
+
+\section{Resultados}
+\begin{equation}
+  \bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i
+\end{equation}
+
+\appendix
+\chapter{Apéndice}
+Material adicional.
+
+\end{document}
+"
+
+priv const REPORT_EN: str = r"\documentclass[11pt]{report}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{hyperref}
+
+\title{Report}
+\author{Your name}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\chapter{Introduction}
+Context and goals of the report.
+
+\section{Background}
+What is already known.
+
+\chapter{Development}
+\section{Method}
+How the work was done.
+
+\section{Results}
+\begin{equation}
+  \bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i
+\end{equation}
+
+\appendix
+\chapter{Appendix}
+Additional material.
+
+\end{document}
+"
+
+priv const LETTER_ES: str = r"\documentclass[11pt]{letter}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+
+\signature{Tu nombre}
+\address{Calle Ejemplo 1 \\ 28001 Madrid \\ correo@ejemplo.com}
+
+\begin{document}
+\begin{letter}{Nombre del destinatario \\ Calle Destino 2 \\ 08001 Barcelona}
+\opening{Estimado/a destinatario/a:}
+
+Escribe aquí el cuerpo de la carta.
+
+\closing{Atentamente,}
+\end{letter}
+\end{document}
+"
+
+priv const LETTER_EN: str = r"\documentclass[11pt]{letter}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+
+\signature{Your name}
+\address{1 Example Street \\ 28001 Madrid \\ hello@example.com}
+
+\begin{document}
+\begin{letter}{Recipient name \\ 2 Destination Road \\ 08001 Barcelona}
+\opening{Dear recipient,}
+
+Write the body of your letter here.
+
+\closing{Sincerely,}
+\end{letter}
+\end{document}
+"
+
+test "templates are non-empty and bilingual" {
+    let a_es = template_source(.Article, .Es)
+    let a_en = template_source(.Article, .En)
+    assert a_es != a_en
+    assert a_es.contains("\\documentclass") && a_es.contains("begin{document}") && a_es.contains("end{document}")
+    assert a_es.contains("spanish") && a_en.contains("english")
+    assert a_es.contains("¿") == false
+    assert template_source(.Report, .Es).contains("\\chapter{")
+    assert template_source(.Letter, .Es).contains("\\begin{letter}")
+    assert template_source(.Letter, .En).contains("Dear recipient")
+    assert template_file_name(.Article, .Es) == "articulo.tex"
+    assert template_file_name(.Letter, .En) == "letter.tex"
+    assert TEMPLATES.len() == 3u64
+}

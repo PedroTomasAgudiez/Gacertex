@@ -1,0 +1,234 @@
+/// Bilingual UI strings (Spanish / English) for GacerTex.
+namespace gacertex
+
+@derive(Copy, Eq) pub enum Lang { Es, En }
+
+pub fn Lang.code(l: Lang) -> str {
+    match l {
+        .Es => "es",
+        .En => "en",
+    }
+}
+
+pub fn Lang.label(l: Lang) -> str {
+    match l {
+        .Es => "ES",
+        .En => "EN",
+    }
+}
+
+pub fn Lang.from_code(code: str) -> Lang {
+    if std.text.eq_ignore_ascii_case(code.trim(), "en") { .En } else { .Es }
+}
+
+pub fn Lang.toggled(l: Lang) -> Lang {
+    match l {
+        .Es => .En,
+        .En => .Es,
+    }
+}
+
+@derive(Copy, Eq) pub enum Text {
+    // Brand / chrome
+    Tagline
+    Menu
+    Close
+    Back
+    // Menu actions
+    NewDocument
+    OpenFile
+    Save
+    SaveAs
+    Typeset
+    ExportPdf
+    Templates
+    Engine
+    Theme
+    Language
+    // Home
+    HeroEs
+    HeroEn
+    HomeLead
+    OpenAction
+    NewAction
+    RecentHeading
+    RecentEmpty
+    RecentHint
+    // Template names and descriptions
+    TemplateArticle
+    TemplateArticleDesc
+    TemplateReport
+    TemplateReportDesc
+    TemplateLetter
+    TemplateLetterDesc
+    // Workspace
+    EditorLabel
+    PreviewLabel
+    DiagnosticsLabel
+    NoDiagnostics
+    Compiling
+    CompileOk
+    CompileFailed
+    Saved
+    Unsaved
+    Untitled
+    PageWord
+    OfWord
+    ZoomIn
+    ZoomOut
+    NoPreview
+    NoPreviewTitle
+    Stats
+    // Errors and status
+    ErrorOpen
+    ErrorSave
+    ErrorNoEngine
+    ErrorNoPdf
+    ErrorRead
+    Exported
+    ExportedHint
+    NewDocName
+    DiscardHint
+    FooterNote
+    CompileShortcut
+}
+
+pub fn t(lang: Lang, key: Text) -> str {
+    match lang {
+        .Es => es_text(key),
+        .En => en_text(key),
+    }
+}
+
+priv fn es_text(key: Text) -> str {
+    match key {
+        .Tagline => "Editor de LaTeX"
+        .Menu => "Menú"
+        .Close => "Cerrar"
+        .Back => "Volver"
+        .NewDocument => "Nuevo documento"
+        .OpenFile => "Abrir archivo"
+        .Save => "Guardar"
+        .SaveAs => "Guardar como"
+        .Typeset => "Compilar"
+        .ExportPdf => "Exportar PDF"
+        .Templates => "Plantillas"
+        .Engine => "Motor"
+        .Theme => "Tema"
+        .Language => "Idioma"
+        .HeroEs => "Escribe. Compila. Publica."
+        .HeroEn => "Escribe. Compila. Publica."
+        .HomeLead => "Un editor de LaTeX nativo, silencioso y rápido. Escribes a la izquierda, ves la página a la derecha."
+        .OpenAction => "Abrir un archivo"
+        .NewAction => "Empezar en blanco"
+        .RecentHeading => "Documentos recientes"
+        .RecentEmpty => "Todavía no hay documentos. Abre un archivo .tex o empieza con una plantilla."
+        .RecentHint => "Haz clic en una fila para abrirla"
+        .TemplateArticle => "Artículo"
+        .TemplateArticleDesc => "Papel académico con resumen, secciones, fórmula y lista."
+        .TemplateReport => "Informe"
+        .TemplateReportDesc => "Documento largo con capítulos, índice y apéndice."
+        .TemplateLetter => "Carta"
+        .TemplateLetterDesc => "Carta formal con remitente, destinatario y despedida."
+        .EditorLabel => "Editor"
+        .PreviewLabel => "Vista previa"
+        .DiagnosticsLabel => "Diagnósticos"
+        .NoDiagnostics => "Sin errores"
+        .Compiling => "Compilando…"
+        .CompileOk => "Listo"
+        .CompileFailed => "Error de compilación"
+        .Saved => "Guardado"
+        .Unsaved => "Sin guardar"
+        .Untitled => "Sin título"
+        .PageWord => "Página"
+        .OfWord => "de"
+        .ZoomIn => "Acercar"
+        .ZoomOut => "Alejar"
+        .NoPreview => "Pulsa Compilar (Ctrl + Enter) para generar la vista previa."
+        .NoPreviewTitle => "Aún no hay página"
+        .Stats => "líneas"
+        .ErrorOpen => "No se pudo abrir el archivo."
+        .ErrorSave => "No se pudo guardar el archivo."
+        .ErrorNoEngine => "No se encontró latexmk. Instala TeX Live o añádelo al PATH."
+        .ErrorNoPdf => "Compila el documento antes de exportar."
+        .ErrorRead => "No se pudo leer el archivo."
+        .Exported => "PDF exportado"
+        .ExportedHint => "Junto al archivo .tex"
+        .NewDocName => "nuevo.tex"
+        .DiscardHint => "Guarda los cambios antes de continuar"
+        .FooterNote => "Hecho con Blood"
+        .CompileShortcut => "Ctrl + Enter"
+    }
+}
+
+priv fn en_text(key: Text) -> str {
+    match key {
+        .Tagline => "LaTeX editor"
+        .Menu => "Menu"
+        .Close => "Close"
+        .Back => "Back"
+        .NewDocument => "New document"
+        .OpenFile => "Open file"
+        .Save => "Save"
+        .SaveAs => "Save as"
+        .Typeset => "Typeset"
+        .ExportPdf => "Export PDF"
+        .Templates => "Templates"
+        .Engine => "Engine"
+        .Theme => "Theme"
+        .Language => "Language"
+        .HeroEs => "Write. Typeset. Publish."
+        .HeroEn => "Write. Typeset. Publish."
+        .HomeLead => "A native LaTeX editor, quiet and fast. Write on the left, see the page on the right."
+        .OpenAction => "Open a file"
+        .NewAction => "Start from blank"
+        .RecentHeading => "Recent documents"
+        .RecentEmpty => "No documents yet. Open a .tex file or start from a template."
+        .RecentHint => "Click a row to open it"
+        .TemplateArticle => "Article"
+        .TemplateArticleDesc => "Academic paper with abstract, sections, a formula and a list."
+        .TemplateReport => "Report"
+        .TemplateReportDesc => "Long document with chapters, table of contents and appendix."
+        .TemplateLetter => "Letter"
+        .TemplateLetterDesc => "Formal letter with sender, recipient and closing."
+        .EditorLabel => "Editor"
+        .PreviewLabel => "Preview"
+        .DiagnosticsLabel => "Diagnostics"
+        .NoDiagnostics => "No errors"
+        .Compiling => "Typesetting…"
+        .CompileOk => "Done"
+        .CompileFailed => "Compile failed"
+        .Saved => "Saved"
+        .Unsaved => "Unsaved"
+        .Untitled => "Untitled"
+        .PageWord => "Page"
+        .OfWord => "of"
+        .ZoomIn => "Zoom in"
+        .ZoomOut => "Zoom out"
+        .NoPreview => "Press Typeset (Ctrl + Enter) to build the preview."
+        .NoPreviewTitle => "No page yet"
+        .Stats => "lines"
+        .ErrorOpen => "Could not open the file."
+        .ErrorSave => "Could not save the file."
+        .ErrorNoEngine => "latexmk was not found. Install TeX Live or add it to PATH."
+        .ErrorNoPdf => "Typeset the document before exporting."
+        .ErrorRead => "Could not read the file."
+        .Exported => "PDF exported"
+        .ExportedHint => "Next to the .tex file"
+        .NewDocName => "untitled.tex"
+        .DiscardHint => "Save your changes before continuing"
+        .FooterNote => "Made with Blood"
+        .CompileShortcut => "Ctrl + Enter"
+    }
+}
+
+test "lang toggles and codes" {
+    assert Lang.Es.toggled() == Lang.En
+    assert Lang.En.toggled() == Lang.Es
+    assert Lang.from_code("EN") == Lang.En
+    assert Lang.from_code("es") == Lang.Es
+    assert Lang.from_code("xx") == Lang.Es
+    assert t(Lang.Es, .Typeset) == "Compilar"
+    assert t(Lang.En, .Typeset) == "Typeset"
+    assert t(Lang.En, .Menu) == "Menu"
+}

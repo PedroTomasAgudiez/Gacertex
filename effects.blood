@@ -1,0 +1,436 @@
+/// Side effects runner: fonts, preferences, native dialogs, file I/O, latexmk compilation,
+/// PDF rasterization and image uploads. `run` is called after every event batch from `main`.
+namespace gacertex
+
+priv fn path_exists(p: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
+}
+
+// ---------------------------------------------------------------------------
+// Fonts
+// ---------------------------------------------------------------------------
+
+priv fn resolve_font(filename: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let cache = join_path(fonts_cache_root(), filename)
+    let candidates: Vec<str> = [
+        "assets/fonts/${filename}",
+        "../assets/fonts/${filename}",
+        "../../assets/fonts/${filename}",
+        cache.clone(),
+    ]
+    for c in candidates {
+        if path_exists(c) {
+            // Remember bundled fonts under %LOCALAPPDATA%\GacerTex\fonts so later launches from
+            // any working directory still find them.
+            if c != cache {
+                let _ = try { std.sys.Fs.make_dir_all(fonts_cache_root())?; true } catch { std.sys.IoError { .. } => false }
+                let _ = try { std.sys.Fs.copy_file(c, cache)?; true } catch { std.sys.IoError { .. } => false }
+            }
+            return .Some(c.clone())
+        }
+    }
+    .None
+}
+
+priv fn bind_face(mut sh: ui.Window, face: u8, filename: str, fallbacks: [str], weight: u8) -> bool needs { std.sys.Fs, std.sys.Env, ui.WindowHost } {
+    if resolve_font(filename) is .Some(path) {
+        if sh.font(face, path, weight) { return true }
+    }
+    for fam in fallbacks {
+        if sh.font(face, fam, weight) { return true }
+    }
+    false
+}
+
+/// Registers the bundled Inter Tight / JetBrains Mono faces, falling back to Windows system fonts.
+pub fn register_fonts(mut sh: ui.Window) needs { std.sys.Fs, std.sys.Env, ui.WindowHost } {
+    let sans: [str; 3] = ["Segoe UI Variable Display", "Segoe UI", "Arial"]
+    let mono_f: [str; 3] = ["Cascadia Mono", "Consolas", "Courier New"]
+    let _ = bind_face(mut sh, F_LIGHT, "InterTight-Light.ttf", sans, 5u8)
+    let _ = bind_face(mut sh, F_TEXT, "InterTight-Regular.ttf", sans, 0u8)
+    let _ = bind_face(mut sh, F_MED, "InterTight-Medium.ttf", sans, 1u8)
+    let _ = bind_face(mut sh, F_SEMI, "InterTight-SemiBold.ttf", sans, 2u8)
+    let _ = bind_face(mut sh, F_BOLD, "InterTight-Bold.ttf", sans, 3u8)
+    let _ = bind_face(mut sh, F_MONO, "JetBrainsMono-Regular.ttf", mono_f, 0u8)
+    let _ = bind_face(mut sh, F_MONO_MED, "JetBrainsMono-Medium.ttf", mono_f, 1u8)
+    let _ = bind_face(mut sh, F_MONO_SEMI, "JetBrainsMono-SemiBold.ttf", mono_f, 2u8)
+}
+
+// ---------------------------------------------------------------------------
+// Preferences
+// ---------------------------------------------------------------------------
+
+pub fn load_prefs(mut s: State) needs { std.sys.Fs, std.sys.Env } {
+    if s.settings_loaded { return }
+    s.settings_loaded = true
+    let .Some(path) = settings_path() else { return }
+    let text: Option<str> = try { .Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+    if text is .Some(raw) {
+        let p = prefs_decode(raw)
+        s.lang = p.lang
+        s.theme = p.theme
+        s.engine = p.engine
+        s.recent = move p.recent
+    }
+}
+
+pub fn save_prefs(s: State) needs { std.sys.Fs, std.sys.Env } {
+    let .Some(path) = settings_path() else { return }
+    let prefs = Prefs { lang: s.lang, theme: s.theme, engine: s.engine, recent: s.recent.clone() }
+    let dir = dir_label(path)
+    if dir != "" {
+        let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let _ = try { std.sys.write_text(path, prefs_encode(prefs))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+// ---------------------------------------------------------------------------
+// Tool discovery and compilation
+// ---------------------------------------------------------------------------
+
+/// Finds the TeX Live `bin` directory holding `latexmk.exe`: first on PATH, then standard roots.
+pub fn find_tex_bin() -> str needs { std.sys.Env, std.sys.Fs } {
+    let path = std.sys.Env.var("PATH") ?? ""
+    for entry in path.split(";") {
+        let d = entry.trim()
+        if d.len() == 0u64 { continue }
+        if path_exists(join_path(d, "latexmk.exe")) { return d.clone() }
+    }
+    let known: [str; 6] = [
+        "C:\\texlive\\2026\\bin\\windows"
+        "C:\\texlive\\2025\\bin\\windows"
+        "C:\\texlive\\2024\\bin\\windows"
+        "C:\\texlive\\2023\\bin\\windows"
+        "C:\\texlive\\latest\\bin\\windows"
+        "C:\\texlive\\2027\\bin\\windows"
+    ]
+    for d in known {
+        if path_exists(join_path(d, "latexmk.exe")) { return d.clone() }
+    }
+    ""
+}
+
+priv fn exit_ok(out: std.sys.Output) -> bool {
+    match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        _ => false,
+    }
+}
+
+priv fn first_nonempty_line(a: str, b: str) -> str {
+    for raw in a.split("\n") {
+        let l = raw.trim()
+        if l.len() > 0u64 { return clip_msg(l) }
+    }
+    for raw in b.split("\n") {
+        let l = raw.trim()
+        if l.len() > 0u64 { return clip_msg(l) }
+    }
+    ""
+}
+
+priv fn clip_msg(msg: str) -> str {
+    let n = msg.len()
+    if n <= 160u64 { return msg.clone() }
+    msg[0u64..160u64].clone()
+}
+
+priv fn run_pdfinfo(tex_bin: str, pdf_path: str) -> u64 needs { std.sys.Fs, std.sys.Process } {
+    let pdfinfo = join_path(tex_bin, "pdfinfo.exe")
+    if !path_exists(pdfinfo) { return 0u64 }
+    let cmd = std.sys.command(pdfinfo)
+    std.sys.arg(mut cmd, pdf_path)
+    let out: Option<std.sys.Output> = try { .Some(std.sys.Process.run_status(cmd)?) } catch { std.sys.IoError { .. } => .None }
+    match out {
+        .Some(o) => parse_pdf_page_count(o.stdout),
+        .None => 0u64,
+    }
+}
+
+/// Synchronous latexmk run into the per-document build folder; fills diagnostics and page count.
+pub fn compile_now(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(path) = s.doc.path else { return }
+    let tex_bin = s.tex_bin.clone()
+    if tex_bin == "" {
+        s.compile_status = .Failed
+        s.compile_note = t(s.lang, .ErrorNoEngine)
+        set_toast(mut s, t(s.lang, .ErrorNoEngine))
+        return
+    }
+    let latexmk = join_path(tex_bin, "latexmk.exe")
+    let dir = doc_build_dir(path)
+    let _ = try { std.sys.Fs.make_dir_all(dir.clone())?; true } catch { std.sys.IoError { .. } => false }
+    let stem = file_stem(path)
+    let cmd = std.sys.command(latexmk)
+    let args = latexmk_args(s.engine, path, dir)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let work_dir = dir_label(path)
+    if work_dir != "" { std.sys.in_dir(mut cmd, work_dir) }
+    let out: Option<std.sys.Output> = try { .Some(std.sys.Process.run_status(cmd)?) } catch { std.sys.IoError { .. } => Option.None }
+    let ok_exit = match out {
+        .Some(o) => exit_ok(o),
+        .None => false,
+    }
+    let log_path = join_path(dir, "${stem}.log")
+    let pdf_path = join_path(dir, "${stem}.pdf")
+    let log_text: Option<str> = try { .Some(std.sys.Fs.read_text(log_path.clone())?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => Option.None }
+    s.diagnostics = match log_text {
+        .Some(raw) => parse_log(raw),
+        .None => [],
+    }
+    let pdf_ready = ok_exit && path_exists(pdf_path)
+    s.preview.pdf_path = pdf_path.clone()
+    s.preview.log_path = log_path
+    s.preview.build_dir = dir.clone()
+    if pdf_ready {
+        s.preview.has_pdf = true
+        let pages = run_pdfinfo(tex_bin, pdf_path)
+        s.preview.pages = if pages > 0u64 { pages } else { 1u64 }
+        if s.preview.page < 1u64 { s.preview.page = 1u64 }
+        if s.preview.page > s.preview.pages { s.preview.page = s.preview.pages }
+        s.preview.want_raster = true
+        s.compile_status = .Ok
+        s.compile_note = ""
+    } else {
+        s.compile_status = .Failed
+        if !path_exists(pdf_path) {
+            s.preview.has_pdf = false
+            s.preview.pages = 0u64
+            s.preview.want_raster = false
+            drop_preview_image(mut s)
+        }
+        if s.diagnostics.len() == 0u64 {
+            let note = match out {
+                .Some(o) => first_nonempty_line(o.stdout, o.stderr),
+                .None => "",
+            }
+            s.compile_note = if note != "" { note } else { t(s.lang, .CompileFailed) }
+        } else {
+            s.compile_note = ""
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Preview rasterization and images
+// ---------------------------------------------------------------------------
+
+/// Renders the current preview page with `pdftoppm`, decodes the PNG and uploads it to the GPU.
+pub fn rasterize_now(mut s: State, mut sh: ui.Window) needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost } {
+    s.preview.want_raster = false
+    if !s.preview.has_pdf { return }
+    let tex_bin = s.tex_bin.clone()
+    if tex_bin == "" { return }
+    let pdftoppm = join_path(tex_bin, "pdftoppm.exe")
+    if !path_exists(pdftoppm) { return }
+    let page = s.preview.page
+    // 144 dpi stays crisp when the page is fitted to the pane (163 dpi on 150% displays).
+    let dpi: u64 = 144u64
+    let prefix = join_path(s.preview.build_dir, "gacertex-prev")
+    let png_path = "${prefix}.png"
+    let cmd = std.sys.command(pdftoppm)
+    let pargs = pdftoppm_args(s.preview.pdf_path, prefix, page, dpi)
+    for a in pargs { std.sys.arg(mut cmd, a) }
+    let ran: Option<std.sys.Output> = try { Option.Some(std.sys.Process.run_status(cmd)?) } catch { std.sys.IoError { .. } => Option.None }
+    let ok = match ran {
+        .Some(o) => exit_ok(o),
+        .None => false,
+    }
+    if !ok { return }
+    let bytes: Vec<u8> = try { std.sys.Fs.read(png_path)? } catch { std.sys.IoError { .. } => [] }
+    if bytes.len() == 0u64 { return }
+    let pixels: Vec<u8> = []
+    let hdr: Option<image.Header> = try { .Some(image.decode_into(bytes.view_of(), image.Caps.default(), mut pixels)?) } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None }
+    let .Some(header) = hdr else { return }
+    let img = sh.upload_image(pixels.view_of(), header.w.to_u64(), header.h.to_u64())
+    if img.is_none() { return }
+    drop_preview_image(mut s)
+    s.preview.image = .Some(PageImage { id: img, w: header.w.to_u64(), h: header.h.to_u64() })
+    if s.garbage_image is .Some(old) {
+        sh.release_image(old)
+        s.garbage_image = .None
+    }
+    if page == 1u64 {
+        if s.doc.path is .Some(docpath) {
+            let thumb = doc_thumb_path(docpath)
+            let _ = try { std.sys.Fs.make_dir_all(thumbs_root())?; true } catch { std.sys.IoError { .. } => false }
+            let _ = try { std.sys.Fs.copy_file(png_path, thumb)?; true } catch { std.sys.IoError { .. } => false }
+            s.want_thumbs = true
+        }
+    }
+}
+
+/// Loads the first-page thumbnails of recent documents into GPU images.
+pub fn load_thumbs(mut s: State, mut sh: ui.Window) needs { std.sys.Fs, std.sys.Env, ui.WindowHost } {
+    s.want_thumbs = false
+    let n = s.recent.len()
+    let fresh: Vec<Option<ui.ImageId>> = Vec.with_capacity(n)
+    for i in 0..n {
+        let path = doc_thumb_path(s.recent[i].clone())
+        let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+        let img: Option<ui.ImageId> = .None
+        if bytes.len() > 0u64 {
+            let pixels: Vec<u8> = []
+            let hdr: Option<image.Header> = try { .Some(image.decode_into(bytes.view_of(), image.Caps.default(), mut pixels)?) } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None }
+            if hdr is .Some(h) {
+                img = .Some(sh.upload_image(pixels.view_of(), h.w.to_u64(), h.h.to_u64()))
+            }
+        }
+        fresh.push(img)
+    }
+    for old in s.thumbs {
+        if old is .Some(id) { sh.release_image(id) }
+    }
+    s.thumbs = move fresh
+}
+
+// ---------------------------------------------------------------------------
+// Dialogs and document files
+// ---------------------------------------------------------------------------
+
+priv fn pick_open_path() -> Option<str> needs { ui.desktop.Host } {
+    let opts = ui.desktop.OpenFileOptions {
+        title: .Some("GacerTex — Abrir / Open")
+        allowed_extensions: ["tex"]
+        allows_multiple: false
+    }
+    let picked: Option<Vec<str>> = try { ui.desktop.open_files(opts)? } catch { ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.Failed { .. } => .None }
+    if picked is .Some(paths) {
+        if paths.len() > 0u64 { return .Some(paths[0].clone()) }
+    }
+    .None
+}
+
+priv fn pick_save_path(s: State) -> Option<str> needs { ui.desktop.Host } {
+    let suggested = match s.doc.path {
+        .Some(p) => file_label(p),
+        .None => if s.suggested_name != "" { s.suggested_name.clone() } else { t(s.lang, .NewDocName) },
+    }
+    let start_dir: Option<str> = .None
+    if s.doc.path is .Some(p) {
+        let d = dir_label(p)
+        if d != "" { start_dir = .Some(d) }
+    }
+    let opts = ui.desktop.SaveFileOptions {
+        title: .Some("GacerTex — Guardar / Save")
+        allowed_extensions: ["tex"]
+        default_name: .Some(suggested)
+        directory: start_dir
+    }
+    let picked: Option<str> = try { ui.desktop.save_file(opts)? } catch { ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.Failed { .. } => .None }
+    let .Some(path) = picked else { return .None }
+    let lower = std.text.ascii_lower_str(path.trim())
+    if lower.ends_with(".tex") { .Some(path) } else { .Some("${path}.tex") }
+}
+
+priv fn save_to(mut s: State, path: str) -> bool needs { std.sys.Fs } {
+    let text = s.doc.book.text().clone()
+    let ok = try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
+    if ok {
+        s.doc.path = .Some(path.clone())
+        s.doc.name = file_label(path)
+        s.doc.saved_rev = s.doc.book.rev()
+        s.doc.dirty = false
+        recent_push(mut s.recent, path)
+        s.want_prefs_save = true
+        s.want_thumbs = true
+        set_toast(mut s, t(s.lang, .Saved))
+        true
+    } else {
+        set_toast(mut s, t(s.lang, .ErrorSave))
+        false
+    }
+}
+
+priv fn export_pdf(mut s: State) needs { std.sys.Fs } {
+    if !s.preview.has_pdf {
+        set_toast(mut s, t(s.lang, .ErrorNoPdf))
+        return
+    }
+    let .Some(path) = s.doc.path else { return }
+    let dir = dir_label(path)
+    let stem = file_stem(path)
+    let target = if dir == "" { "${stem}.pdf" } else { join_path(dir, "${stem}.pdf") }
+    let ok = try { std.sys.Fs.copy_file(s.preview.pdf_path, target)?; true } catch { std.sys.IoError { .. } => false }
+    if ok { set_toast(mut s, t(s.lang, .Exported)) } else { set_toast(mut s, t(s.lang, .ErrorSave)) }
+}
+
+/// Executes queued side effects (dialogs, saves, opens, exports, thumbnails, rasterization).
+/// Returns true when visible state changed and the scene should be invalidated.
+pub fn run_effects(mut s: State, mut sh: ui.Window) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost, ui.desktop.Host } {
+    let changed = false
+    if s.garbage_image is .Some(id) {
+        sh.release_image(id)
+        s.garbage_image = .None
+    }
+    if s.applied_theme != s.theme {
+        let native_theme = if s.theme is .Ink { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+        let _ = sh.set_theme(native_theme)
+        s.applied_theme = s.theme
+        changed = true
+    }
+    if s.want_prefs_save {
+        s.want_prefs_save = false
+        save_prefs(s)
+    }
+    if s.want_open_dialog {
+        s.want_open_dialog = false
+        if pick_open_path() is .Some(path) {
+            s.pending_open = .Some(path)
+            changed = true
+        }
+    }
+    if s.want_save_dialog {
+        s.want_save_dialog = false
+        if pick_save_path(s) is .Some(path) {
+            if save_to(mut s, path) { changed = true }
+            if s.compile_after_save {
+                s.compile_after_save = false
+                s.want_compile = true
+            }
+        } else {
+            s.compile_after_save = false
+        }
+    }
+    if s.pending_save {
+        s.pending_save = false
+        if s.doc.path is .Some(path) {
+            if save_to(mut s, path.clone()) { changed = true }
+        }
+    }
+    if s.pending_open is .Some(path) {
+        let raw_path = path.clone()
+        s.pending_open = .None
+        // Absolute paths keep latexmk's working directory and the build key stable.
+        let p = try { std.path.resolve(raw_path)? } catch { std.sys.IoError { .. } => raw_path.clone() }
+        let text: Option<str> = try { .Some(std.sys.Fs.read_text(p)?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+        if text is .Some(txt) {
+            let label = file_label(p)
+            install_doc(mut s, .Some(p.clone()), label, move txt)
+            recent_push(mut s.recent, p)
+            s.want_prefs_save = true
+            s.want_thumbs = true
+        } else {
+            set_toast(mut s, t(s.lang, .ErrorOpen))
+        }
+        changed = true
+    }
+    if s.want_export {
+        s.want_export = false
+        export_pdf(mut s)
+        changed = true
+    }
+    if s.want_thumbs {
+        load_thumbs(mut s, mut sh)
+        changed = true
+    }
+    if s.preview.want_raster {
+        rasterize_now(mut s, mut sh)
+        if s.garbage_image is .Some(id) {
+            sh.release_image(id)
+            s.garbage_image = .None
+        }
+        changed = true
+    }
+    changed
+}

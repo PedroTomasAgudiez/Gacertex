@@ -1,0 +1,82 @@
+﻿/// Real-I/O integration tests (TeX Live + file system) for GacerTex.
+namespace gacertex
+
+priv const ES_SAMPLE: str = r"\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\begin{document}
+Hola, ¿qué tal? Año, niño, corazón, murciélago. Una fórmula: $e^{i\pi} + 1 = 0$.
+\end{document}
+"
+
+priv const BAD_SAMPLE: str = r"\documentclass{article}
+\begin{document}
+Hola \undefinedcommand{x}
+\end{document}
+"
+
+test "save_to writes the document, clears dirty and records the recent path" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("gacertex-save")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let path = td.join("nota.tex")?
+        let .Some(s) = new_state("") else { assert false; return }
+        install_doc(mut s, .None, "Sin título", "Hola GacerTex")
+        assert s.screen == .Edit
+        s.doc.dirty = true
+        assert save_to(mut s, path.clone())
+        assert s.doc.path == .Some(path.clone())
+        assert s.doc.name == "nota.tex"
+        assert !s.doc.dirty
+        assert s.recent[0] == path
+        assert s.want_prefs_save
+        let read = std.sys.Fs.read_text(path)?
+        assert read == "Hola GacerTex"
+    }
+}
+
+test "compile_now builds Spanish text and export_pdf copies the PDF beside it" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("gacertex-compile")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let tex = td.join("espanol.tex")?
+        std.sys.write_text(tex.clone(), ES_SAMPLE)?
+        let .Some(s) = new_state("") else { assert false; return }
+        s.tex_bin = find_tex_bin()
+        assert s.tex_bin.len() > 0u64
+        install_doc(mut s, .Some(tex.clone()), "espanol.tex", ES_SAMPLE.clone())
+        compile_now(mut s)
+        assert s.compile_status is .Ok
+        assert s.preview.has_pdf
+        assert s.preview.pages >= 1u64
+        assert count_errors(s.diagnostics) == 0u64
+        assert count_warnings(s.diagnostics) <= 4u64
+        let pdf_exists = try { std.sys.Fs.exists(s.preview.pdf_path)? } catch { std.sys.IoError { .. } => false }
+        assert pdf_exists
+        export_pdf(mut s)
+        let target = join_path(dir_label(tex), "espanol.pdf")
+        let exported = try { std.sys.Fs.exists(target)? } catch { std.sys.IoError { .. } => false }
+        assert exported
+    }
+}
+
+test "compile_now reports a LaTeX error with its source line" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("gacertex-bad")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let tex = td.join("malo.tex")?
+        std.sys.write_text(tex.clone(), BAD_SAMPLE)?
+        let .Some(s) = new_state("") else { assert false; return }
+        s.tex_bin = find_tex_bin()
+        install_doc(mut s, .Some(tex.clone()), "malo.tex", BAD_SAMPLE.clone())
+        compile_now(mut s)
+        assert s.compile_status is .Failed
+        assert count_errors(s.diagnostics) > 0u64
+        let saw_line3 = false
+        for d in s.diagnostics {
+            if d.severity is .Error && d.line == 3u64 { saw_line3 = true }
+        }
+        assert saw_line3
+        assert !s.preview.has_pdf
+    }
+}

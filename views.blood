@@ -1,0 +1,519 @@
+/// Declarative views for GacerTex: editorial home/menu, split editor + preview workspace and the
+/// bottom sheet menu. All functions here are pure draws (no I/O, no state mutation).
+namespace gacertex
+
+// ---------------------------------------------------------------------------
+// Small style helpers
+// ---------------------------------------------------------------------------
+
+@budget(max_heap_allocs: 0)
+priv fn ink_style(mut v: ui.View<Msg>, f: ui.Font, c: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: f, color: .Some(c) })
+}
+
+/// Paragraph font with an explicit baseline pitch (comfortable reading leading).
+@budget(max_heap_allocs: 0)
+priv fn para(size: f32, pitch: f32) -> ui.Font {
+    ui.Font { size_pt: size, face: F_TEXT, line_height: pitch }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn display(size: f32, pitch: f32, face: u8) -> ui.Font {
+    ui.Font { size_pt: size, face, line_height: pitch }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn pad_x(x: f32) -> ui.Insets { ui.Insets { left: x, top: 0.0, right: x, bottom: 0.0 } }
+
+@budget(max_heap_allocs: 0)
+priv fn pad_xy(x: f32, y: f32) -> ui.Insets { ui.Insets { left: x, top: y, right: x, bottom: y } }
+
+// ---------------------------------------------------------------------------
+// Shared pieces: wordmark, header, chips, buttons
+// ---------------------------------------------------------------------------
+
+priv fn draw_wordmark(mut v: ui.View<Msg>, fg: ui.Color) {
+    let a = ink_style(mut v, sans_face(19.0, F_BOLD), fg)
+    let b = ink_style(mut v, sans_face(19.0, F_LIGHT), fg)
+    v.row("wordmark", ui.Box { w: .Hug, align: .Center, gap: 0.0 }) { mut v =>
+        v.text("w1", "Gacer", a)
+        v.text("w2", "Tex", b)
+    }
+}
+
+priv fn doc_title(s: State) -> str {
+    if s.doc.name.len() == 0u64 { return t(s.lang, .Untitled) }
+    if s.doc.dirty { "${s.doc.name} *" } else { s.doc.name.clone() }
+}
+
+priv fn status_label(s: State) -> str {
+    match s.compile_status {
+        .Never => "",
+        .Running => t(s.lang, .Compiling),
+        .Ok => t(s.lang, .CompileOk),
+        .Failed => t(s.lang, .CompileFailed),
+    }
+}
+
+priv fn ghost_chip(mut v: ui.View<Msg>, p: Palette, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        font: mono(11.0)
+        color: .Some(p.muted)
+        hover_color: .Some(p.ink)
+        pad: pad_xy(9.0, 6.0)
+    })
+    v.text(key, label, st)
+    v.on_click(move msg)
+}
+
+priv fn action_button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, move msg: Msg) {
+    let box_st = v.style(ui.Style { bg: .Some(p.ink), pad: pad_xy(16.0, 10.0) })
+    let lbl_st = ink_style(mut v, sans_face(13.0, F_SEMI), p.paper)
+    v.col(key, ui.Box { w: .Hug, style: box_st }) { mut v =>
+        v.text("label", label, lbl_st)
+    }
+    v.on_click(move msg)
+}
+
+priv fn draw_header(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let row_st = v.style(ui.Style { bg: .Some(p.bg), pad: pad_x(PAGE_PAD) })
+    let hair = v.style(ui.Style { bg: .Some(p.hairline) })
+    v.col("header", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        v.row("header_row", ui.Box { w: .Fill, h: .Fixed { pt: HEADER_H }, align: .Center, gap: 22.0, style: row_st }) { mut v =>
+            draw_wordmark(mut v, p.ink)
+            v.on_click(.GoHome)
+            v.text("tagline", t(s.lang, .Tagline), ink_style(mut v, mono(10.5), p.muted))
+            v.space()
+            if s.screen == .Edit {
+                v.text("docname", doc_title(s), ink_style(mut v, sans_face(13.0, F_MED), p.ink))
+                let st = status_label(s)
+                if st != "" {
+                    let st_col = if s.compile_status is .Failed { p.ink } else { p.muted }
+                    v.text("status", st, ink_style(mut v, mono(11.0), st_col))
+                }
+                action_button(mut v, p, "typeset_btn", t(s.lang, .Typeset), .Compile)
+            } else {
+                ghost_chip(mut v, p, "lang_chip", s.lang.label(), .ToggleLang)
+                ghost_chip(mut v, p, "theme_chip", theme_label(s.lang, s.theme), .ToggleTheme)
+            }
+        }
+        v.rect("header_line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: hair })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Home (editorial welcome + recent documents)
+// ---------------------------------------------------------------------------
+
+pub fn draw_home(s: State, p: Palette, mut v: ui.View<Msg>) {
+    v.col("home", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        draw_header(s, p, mut v)
+        v.scroll("home_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("home_body", ui.Box {
+                w: .Fill, h: .Hug, gap: 0.0
+                pad: ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 78.0, bottom: 128.0 }
+            }) { mut v =>
+                v.text("kicker", "GACERTEX · ${t(s.lang, .Tagline)}", ink_style(mut v, mono(10.5), p.muted))
+                v.spacer("gap_k", .Fill, .Fixed { pt: 24.0 })
+                v.text_box("hero", t(s.lang, .HeroEs), ui.Sizing.Fill, ui.Sizing.Hug,
+                    ink_style(mut v, display(TYPE_HERO, 62.0, F_LIGHT), p.ink))
+                v.spacer("gap_h", .Fill, .Fixed { pt: 30.0 })
+                v.row("lead_row", ui.Box { w: .Fill, gap: 40.0, align: .Start }) { mut v =>
+                    v.text_box("lead", t(s.lang, .HomeLead), ui.Sizing.Fixed { pt: 470.0 }, ui.Sizing.Hug,
+                        ink_style(mut v, para(16.0, 24.0), p.muted))
+                    v.space()
+                    v.col("actions", ui.Box { h: .Hug, gap: 12.0, align: .End }) { mut v =>
+                        action_button(mut v, p, "act_new", t(s.lang, .NewDocument), .NewDoc)
+                        ghost_chip(mut v, p, "act_open", t(s.lang, .OpenFile), .OpenDialog)
+                    }
+                }
+                v.spacer("gap_r", .Fill, .Fixed { pt: 84.0 })
+                v.row("recent_head", ui.Box { w: .Fill, align: .End }) { mut v =>
+                    v.text("recent_label", t(s.lang, .RecentHeading), ink_style(mut v, mono(11.0), p.ink))
+                    v.space()
+                    if s.recent.len() > 0u64 {
+                        v.text("recent_hint", t(s.lang, .RecentHint), ink_style(mut v, mono(10.5), p.muted))
+                    }
+                }
+                v.spacer("gap_r2", .Fill, .Fixed { pt: 20.0 })
+                if s.recent.len() == 0u64 {
+                    v.text_box("recent_empty", t(s.lang, .RecentEmpty), ui.Sizing.Fixed { pt: 470.0 }, ui.Sizing.Hug,
+                        ink_style(mut v, para(15.0, 22.0), p.muted))
+                } else {
+                    for i in 0..s.recent.len() {
+                        draw_recent_row(s, p, mut v, i)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_recent_row(s: State, p: Palette, mut v: ui.View<Msg>, i: u64) {
+    let path = s.recent[i].clone()
+    let vis = v.spring("home_vis_${i}", if i < s.home_reveal { 1.0 } else { 0.0 }, motion.SETTLE)
+    let row_st = v.style(ui.Style { opacity: vis })
+    v.col_ix(i, ui.Box { w: .Fill, gap: 16.0, style: row_st }) { mut v =>
+        v.on_click(.OpenRecent(i))
+        v.row("row", ui.Box { w: .Fill, align: .Center, gap: 0.0 }) { mut v =>
+            // Index number sits under a hover-revealed thumbnail, like the reference project list.
+            v.stack("lead", ui.Box { w: .Fixed { pt: 156.0 }, h: .Fixed { pt: 86.0 } }) { mut v =>
+                v.col("numwrap", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                    v.text("num", two_digits(i + 1u64), ink_style(mut v, mono(12.0), p.muted))
+                }
+                let show_st = v.style(ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true })
+                if i < s.thumbs.len() && s.thumbs[i] is .Some(img) {
+                    v.image_styled("thumb", ui.Size { w: 136.0, h: 86.0 }, img, show_st)
+                } else {
+                    let tile_st = v.style(ui.Style { bg: .Some(p.ink), opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true })
+                    v.col("tile", ui.Box { w: .Fixed { pt: 136.0 }, h: .Fixed { pt: 86.0 }, justify: .Center, align: .Center, style: tile_st }) { mut v =>
+                        v.text("tex", "TEX", ink_style(mut v, mono_face(12.0, F_MONO_SEMI), p.paper))
+                    }
+                }
+            }
+            v.col("title_col", ui.Box { h: .Hug, gap: 5.0 }) { mut v =>
+                v.text("title", file_label(path.clone()), ink_style(mut v, display(26.0, 30.0, F_MED), p.ink))
+                let dir = dir_label(path.clone())
+                if dir != "" {
+                    v.text("dir", dir, ink_style(mut v, mono(11.0), p.muted))
+                }
+            }
+            v.space()
+            v.text("tag", "TEX", ink_style(mut v, mono(11.0), p.muted))
+        }
+        let line_st = v.style(ui.Style { bg: .Some(p.hairline), hover_bg: .Some(p.strong), inherit_hover: true })
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line_st })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Bottom sheet menu (peeks 32px, grows on hover, opens full height on click)
+// ---------------------------------------------------------------------------
+
+pub fn draw_sheet(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let vh = v.vp().h
+    let sheet_id = ui.key("root").child("sheet_anchor").child("sheet")
+    let hovered = v.hover_within(sheet_id)
+    let target_h = if s.sheet_open { vh } else if hovered { SHEET_PEEK_HOVER } else { SHEET_PEEK }
+    let hh = v.spring("sheet_h", target_h, motion.SETTLE)
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.inverse_bg)
+        clip_children: true
+        overlay: s.sheet_open
+        blocks_input: s.sheet_open
+    })
+    v.col("sheet", ui.Box { w: .Fill, h: .Fixed { pt: hh }, style: sheet_st }) { mut v =>
+        if s.sheet_open {
+            draw_sheet_open(s, p, mut v)
+        } else {
+            draw_sheet_peek(s, p, mut v, hh, hovered)
+        }
+    }
+}
+
+priv fn draw_sheet_peek(s: State, p: Palette, mut v: ui.View<Msg>, hh: f32, hovered: bool) {
+    let peek_st = v.style(ui.Style { pad: pad_x(PAGE_PAD) })
+    v.col("peek", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: peek_st }) { mut v =>
+        v.row("peek_row", ui.Box { w: .Fill, align: .Center, gap: 0.0 }) { mut v =>
+            v.col("numcol", ui.Box { w: .Fixed { pt: 156.0 } }) { mut v =>
+                v.text("num", "01", ink_style(mut v, mono(11.0), p.inverse_muted))
+            }
+            v.text("label", t(s.lang, .Menu), ink_style(mut v, sans_face(14.0, F_SEMI), p.inverse_fg))
+            v.space()
+            if hovered && hh > 42.0 {
+                let hint = if s.lang is .Es { "Haz clic para abrir" } else { "Click to open" }
+                v.text("hint", hint, ink_style(mut v, mono(10.5), p.inverse_muted))
+                v.spacer("hint_gap", .Fixed { pt: 22.0 }, .Fixed { pt: 1.0 })
+            }
+            v.text("arrow", "↑", ink_style(mut v, mono_face(13.0, F_MONO_SEMI), p.inverse_fg))
+        }
+    }
+    v.on_click(.MenuToggle)
+}
+
+priv fn menu_title(s: State, act: MenuAction) -> str {
+    match act {
+        .NewDoc => t(s.lang, .NewDocument)
+        .Open => t(s.lang, .OpenFile)
+        .Save => t(s.lang, .Save)
+        .Compile => t(s.lang, .Typeset)
+        .ExportPdf => t(s.lang, .ExportPdf)
+        .Templates => t(s.lang, .Templates)
+        .CycleEngine => t(s.lang, .Engine)
+        .ToggleTheme => t(s.lang, .Theme)
+        .ToggleLang => t(s.lang, .Language)
+        .Close => t(s.lang, .Close)
+        .Back => t(s.lang, .Back)
+        .Template(kind) => kind.title(s.lang)
+    }
+}
+
+priv fn menu_meta(s: State, act: MenuAction) -> str {
+    match act {
+        .CycleEngine => s.engine.tag()
+        .ToggleTheme => theme_label(s.lang, s.theme)
+        .ToggleLang => s.lang.label()
+        .Compile => t(s.lang, .CompileShortcut)
+        .Template(kind) => kind.description(s.lang)
+        _ => ""
+    }
+}
+
+priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
+    v.col("open", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.row("sheet_top", ui.Box { w: .Fill, h: .Fixed { pt: 84.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+            draw_wordmark(mut v, p.inverse_fg)
+            v.space()
+            let close_st = v.style(ui.Style {
+                font: mono(11.0)
+                color: .Some(p.inverse_muted)
+                hover_color: .Some(p.inverse_fg)
+                pad: pad_xy(9.0, 6.0)
+            })
+            v.text("close", "${t(s.lang, .Close)} · Esc", close_st)
+            v.on_click(.MenuClose)
+        }
+        v.scroll("sheet_scroll", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+            v.col("sheet_rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                if s.sheet_view is .Templates {
+                    draw_menu_row(s, p, mut v, 0u64, "00", t(s.lang, .Back), "", .Back)
+                    for k in 0..3u64 {
+                        let kind = TEMPLATES[k]
+                        let idx = k + 1u64
+                        draw_menu_row(s, p, mut v, idx, two_digits(idx + 1u64), kind.title(s.lang), kind.description(s.lang), .Template(kind))
+                    }
+                } else {
+                    let rows: [MenuAction; 9] = [.NewDoc, .Open, .Save, .Compile, .ExportPdf, .Templates, .CycleEngine, .ToggleTheme, .ToggleLang]
+                    for k in 0..9u64 {
+                        let act = rows[k]
+                        draw_menu_row(s, p, mut v, k, two_digits(k + 1u64), menu_title(s, act), menu_meta(s, act), act)
+                    }
+                }
+            }
+        }
+        v.row("sheet_foot", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+            v.text("foot_l", "v0.1.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
+            v.space()
+            v.text("foot_r", s.engine.tag(), ink_style(mut v, mono(10.5), p.inverse_muted))
+        }
+    }
+}
+
+priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number: str, title: str, meta: str, act: MenuAction) {
+    let vis = v.spring("menu_vis_${ix}", if ix < s.reveal { 1.0 } else { 0.0 }, motion.SETTLE)
+    let row_st = v.style(ui.Style { opacity: vis })
+    v.col_ix(ix, ui.Box { w: .Fill, gap: 8.0, style: row_st }) { mut v =>
+        v.on_click(.Menu(act))
+        v.row("r", ui.Box { w: .Fill, align: .Center, gap: 0.0 }) { mut v =>
+            v.col("numcol", ui.Box { w: .Fixed { pt: 156.0 } }) { mut v =>
+                v.text("n", number, ink_style(mut v, mono(11.0), p.inverse_muted))
+            }
+            if act is .Template(_) {
+                v.col("tcol", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("t", title, ink_style(mut v, display(27.0, 30.0, F_LIGHT), p.inverse_fg))
+                    v.text_box("d", meta, ui.Sizing.Fixed { pt: 520.0 }, ui.Sizing.Hug, ink_style(mut v, para(13.0, 18.0), p.inverse_muted))
+                }
+            } else {
+                v.text("t", title, ink_style(mut v, display(28.0, 32.0, F_LIGHT), p.inverse_fg))
+                v.space()
+                if meta != "" {
+                    v.col("metacol", ui.Box { w: .Fixed { pt: 300.0 }, align: .End }) { mut v =>
+                        v.text("m", meta, ink_style(mut v, mono(11.0), p.inverse_muted))
+                    }
+                }
+            }
+        }
+        let line_st = v.style(ui.Style { bg: .Some(p.inverse_hairline), hover_bg: .Some(p.inverse_fg), inherit_hover: true })
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line_st })
+        v.spacer("gap", .Fill, .Fixed { pt: 10.0 })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Workspace (editor + preview)
+// ---------------------------------------------------------------------------
+
+pub fn draw_edit(s: State, p: Palette, mut v: ui.View<Msg>) {
+    v.col("edit", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        draw_header(s, p, mut v)
+        v.grid("panes", ui.Box { w: .Fill, h: .Fill }, [
+            ui.GridTrack.Fr { n: 1.08 },
+            ui.GridTrack.Fixed { pt: 1.0 },
+            ui.GridTrack.Fr { n: 1.0 },
+        ]) { mut v =>
+            draw_editor_pane(s, p, mut v)
+            v.rect("vline", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
+            draw_preview_pane(s, p, mut v)
+        }
+        v.spacer("sheet_gap", .Fill, .Fixed { pt: SHEET_PEEK })
+    }
+}
+
+priv fn stats_label(s: State) -> str {
+    let out = ""
+    std.text.push_u64(mut out, s.doc.book.line_count())
+    out.push(" ${t(s.lang, .Stats)} · ")
+    std.text.push_u64(mut out, s.doc.book.len())
+    out.push(" bytes")
+    out
+}
+
+priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let pane_st = v.style(ui.Style { bg: .Some(p.paper) })
+    v.col("editor_pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: pane_st }) { mut v =>
+        v.row("ed_head", ui.Box {
+            w: .Fill, h: .Fixed { pt: 52.0 }, align: .Center
+            style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
+        }) { mut v =>
+            v.text("ed_label", t(s.lang, .EditorLabel), ink_style(mut v, mono(11.0), p.ink))
+            v.space()
+            v.text("ed_stats", stats_label(s), ink_style(mut v, mono(10.5), p.muted))
+        }
+        let scroll_pad = ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 8.0, bottom: 24.0 }
+        v.scroll("editor_scroll", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad }) { mut v =>
+            let ed_font = ui.Font { size_pt: 14.0, face: F_MONO, line_height: 23.0 }
+            let ed_st = v.style(ui.Style { bg: .Some(p.paper), color: .Some(p.code_ink), caret_ink: .Some(p.ink) })
+            v.editor("editor", "Documento", s.doc.book, s.doc.owner,
+                ui.EditorSpec { w: .Fill, h: .Hug, font: .Some(ed_font), style: ed_st }) { move c => Msg.EditDoc(c) }
+        }
+        if s.diagnostics.len() > 0u64 {
+            draw_diagnostics(s, p, mut v)
+        }
+    }
+}
+
+priv fn draw_diagnostics(s: State, p: Palette, mut v: ui.View<Msg>) {
+    v.col("diag", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        v.rect("diag_top", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
+        v.row("diag_head", ui.Box {
+            w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center
+            style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
+        }) { mut v =>
+            v.text("diag_label", t(s.lang, .DiagnosticsLabel), ink_style(mut v, mono(10.5), p.ink))
+            v.space()
+            let counts = "${count_errors(s.diagnostics)} err · ${count_warnings(s.diagnostics)} warn"
+            v.text("diag_count", counts, ink_style(mut v, mono(10.5), p.muted))
+        }
+        v.scroll("diag_scroll", ui.Box { w: .Fill, h: .Fixed { pt: 126.0 } }) { mut v =>
+            v.col("diag_list", ui.Box {
+                w: .Fill, h: .Hug, gap: 0.0
+                style: v.style(ui.Style { pad: ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 0.0, bottom: 8.0 } })
+            }) { mut v =>
+                for i in 0..s.diagnostics.len() {
+                    let is_err = s.diagnostics[i].severity is .Error
+                    let d_line = s.diagnostics[i].line
+                    let d_msg = s.diagnostics[i].message.clone()
+                    let text_st = ink_style(mut v, sans_face(12.5, if is_err { F_MED } else { F_TEXT }), if is_err { p.ink } else { p.muted })
+                    let tag_st = ink_style(mut v, mono(10.5), if is_err { p.ink } else { p.muted })
+                    v.row_ix(i, ui.Box { w: .Fill, gap: 12.0, align: .Start, pad: pad_xy(0.0, 6.0) }) { mut v =>
+                        v.on_click(.OpenDiag(i))
+                        v.text("tag", if is_err { "ERR" } else { "WRN" }, tag_st)
+                        if d_line > 0u64 { v.text("ln", "L${d_line}", tag_st) }
+                        v.text_box("msg", d_msg, ui.Sizing.Fill, ui.Sizing.Hug, text_st)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn pager_button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, move msg: Msg, enabled: bool) {
+    let c = if enabled { p.ink } else { p.faint }
+    let hc = if enabled { p.muted } else { p.faint }
+    let st = v.style(ui.Style { font: mono(13.0), color: .Some(c), hover_color: .Some(hc), pad: pad_xy(9.0, 5.0) })
+    v.text(key, label, st)
+    if enabled { v.on_click(move msg) }
+}
+
+priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let pane_st = v.style(ui.Style { bg: .Some(p.bg) })
+    v.col("preview_pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: pane_st }) { mut v =>
+        v.row("pv_head", ui.Box {
+            w: .Fill, h: .Fixed { pt: 52.0 }, align: .Center, gap: 0.0
+            style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
+        }) { mut v =>
+            v.text("pv_label", t(s.lang, .PreviewLabel), ink_style(mut v, mono(11.0), p.ink))
+            v.space()
+            if s.preview.has_pdf {
+                pager_button(mut v, p, "page_prev", "←", .PagePrev, s.preview.page > 1u64)
+                v.text("pages", "${s.preview.page} / ${s.preview.pages}", ink_style(mut v, mono(11.0), p.muted))
+                pager_button(mut v, p, "page_next", "→", .PageNext, s.preview.page < s.preview.pages)
+                v.spacer("nav_gap", .Fixed { pt: 18.0 }, .Fixed { pt: 1.0 })
+                pager_button(mut v, p, "zoom_out", "−", .ZoomOut, true)
+                v.text("zoom", "${(s.preview.zoom * 100.0).to_u64()}%", ink_style(mut v, mono(11.0), p.muted))
+                pager_button(mut v, p, "zoom_in", "+", .ZoomIn, true)
+            }
+        }
+        v.rect("pv_line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
+        if s.preview.image is .Some(pg) {
+            v.scroll("preview_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(34.0) }) { mut v =>
+                v.col("page_wrap", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    // 100% zoom fits the page to the preview pane width; smaller zoom shrinks it.
+                    let vw = v.vp().w
+                    let pane_w = (vw - 1.0) * (1.0 / 2.08)
+                    let avail_w = std.num.max<f32>(120.0, pane_w - 68.0)
+                    let nat_w = pg.w.to_f32() / 1.5
+                    let nat_h = pg.h.to_f32() / 1.5
+                    let fit = if nat_w > avail_w { avail_w / nat_w } else { 1.0 }
+                    let show_w = nat_w * fit * s.preview.zoom
+                    let show_h = nat_h * fit * s.preview.zoom
+                    let card_st = v.style(ui.Style { bg: .Some(p.paper), shadow_blur: 22.0, shadow_dy: 8.0, shadow_alpha: 0.16 })
+                    v.col("page_card", ui.Box { w: .Hug, h: .Hug, style: card_st }) { mut v =>
+                        v.image("page", ui.Size { w: show_w, h: show_h }, pg.id)
+                    }
+                }
+            }
+        } else {
+            v.col("pv_empty", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center, gap: 8.0 }) { mut v =>
+                v.text("aa", "Aa", ink_style(mut v, display(92.0, 96.0, F_LIGHT), p.faint))
+                v.text("t", t(s.lang, .NoPreviewTitle), ink_style(mut v, display(20.0, 24.0, F_MED), p.ink))
+                v.spacer("empty_gap", .Fill, .Fixed { pt: 4.0 })
+                let hint_font = ui.Font { size_pt: 14.0, face: F_TEXT, line_height: 21.0, align: ui.TextAlign.Center }
+                v.text_box("h", t(s.lang, .NoPreview), ui.Sizing.Fixed { pt: 360.0 }, ui.Sizing.Hug,
+                    ink_style(mut v, hint_font, p.muted))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Toast and root
+// ---------------------------------------------------------------------------
+
+priv fn draw_toast(s: State, p: Palette, mut v: ui.View<Msg>) {
+    if s.toast.len() == 0u64 { return }
+    v.col("toast_layer", ui.Box {
+        w: .Fill, h: .Fill, justify: .End, align: .Start
+        pad: ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 0.0, bottom: 48.0 }
+    }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(p.ink), pad: pad_xy(14.0, 9.0) })
+        let txt = ink_style(mut v, sans_face(12.5, F_MED), p.paper)
+        v.col("toast", ui.Box { w: .Hug, style: st }) { mut v =>
+            v.text("msg", s.toast, txt)
+        }
+    }
+}
+
+/// The single `draw` entry point handed to the `ui.Scene`.
+pub fn app_draw(s: State, mut v: ui.View<Msg>) {
+    let p = palette(s.theme)
+    let root_st = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            if s.screen is .Home {
+                draw_home(s, p, mut v)
+            } else {
+                draw_edit(s, p, mut v)
+            }
+        }
+        v.col("sheet_anchor", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+            draw_sheet(s, p, mut v)
+        }
+        draw_toast(s, p, mut v)
+    }
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, .Save)
+    v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenDialog)
+    v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, .NewDoc)
+    v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .Compile)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .MenuClose)
+}

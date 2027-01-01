@@ -1,0 +1,244 @@
+﻿/// Pure parser turning a TeX/latexmk `.log` transcript into rows for the diagnostics panel.
+namespace gacertex
+
+@derive(Copy, Eq) pub enum Severity { Error, Warning }
+
+pub struct Diagnostic {
+    pub severity: Severity
+    /// 1-based source line, or 0 when the transcript does not name one.
+    pub line: u64
+    pub message: str
+}
+
+pub fn Diagnostic.is_error(d: Diagnostic) -> bool { d.severity is .Error }
+
+priv fn find_pos(s: str, needle: str) -> Option<u64> {
+    try { .Some(std.text.find(s, needle)?) } catch { std.NotFound { .. } => .None }
+}
+
+priv fn is_digit(c: u8) -> bool { c >= 48u8 && c <= 57u8 }
+
+/// Reads the leading decimal digits of `s` (0 when absent or out of range).
+pub fn leading_u64(s: str) -> u64 {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n && is_digit(s.byte(i)) { i += 1u64 }
+    if i == 0u64 { return 0u64 }
+    std.num.parse_u64(s[0..i]) ?? 0u64
+}
+
+/// Splits `path:line: message` (also `./doc.tex:12: ...`). The path may hold `C:` colons, so we
+/// look for the first `:<digits>: ` run.
+pub fn parse_file_line_error(raw: str) -> Option<(u64, str)> {
+    let n = raw.len()
+    let i: u64 = 0
+    while i < n {
+        if raw.byte(i) == 58u8 {
+            let start = i + 1u64
+            let j = start
+            while j < n && is_digit(raw.byte(j)) { j += 1u64 }
+            if j > start && j + 1u64 < n && raw.byte(j) == 58u8 && raw.byte(j + 1u64) == 32u8 {
+                let line = std.num.parse_u64(raw[start..j]) ?? 0u64
+                let msg = raw[(j + 2u64)..n].trim().clone()
+                return .Some((line, msg))
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Extracts the line number from a warning tail such as `on input line 12.` or `at lines 3--4`.
+pub fn warning_line(raw: str) -> u64 {
+    if find_pos(raw, " on input line ") is .Some(at) {
+        let rest = raw[(at + 15u64)..raw.len()]
+        let n = leading_u64(rest)
+        if n > 0u64 { return n }
+    }
+    if find_pos(raw, " at lines ") is .Some(at) {
+        let rest = raw[(at + 10u64)..raw.len()]
+        let n = leading_u64(rest)
+        if n > 0u64 { return n }
+    }
+    if find_pos(raw, " at line ") is .Some(at) {
+        let rest = raw[(at + 9u64)..raw.len()]
+        let n = leading_u64(rest)
+        if n > 0u64 { return n }
+    }
+    0u64
+}
+
+priv fn is_warning_start(raw: str) -> bool {
+    raw.starts_with("LaTeX Warning:")
+        || raw.starts_with("LaTeX Font Warning:")
+        || (raw.starts_with("Package ") && raw.contains(" Warning:"))
+        || (raw.starts_with("Class ") && raw.contains(" Warning:"))
+        || raw.starts_with("Overfull ")
+        || raw.starts_with("Underfull ")
+}
+
+/// True when `raw` starts a fresh diagnostic block; used to stop joining wrapped continuation lines.
+priv fn stops_continuation(raw: str) -> bool {
+    if raw.len() == 0u64 { return true }
+    let b = raw.byte(0)
+    if b == 33u8 || b == 40u8 || b == 41u8 || b == 60u8 || b == 62u8 || b == 91u8 { return true } // ! ( ) < > [
+    if raw.starts_with("l.") || raw.starts_with("Overfull ") || raw.starts_with("Underfull ") { return true }
+    if is_warning_start(raw) { return true }
+    // Context lines after an error: `The control sequence...`, `Here is how much...`, `Runaway ...`
+    if raw.starts_with("Here is ") || raw.starts_with("Transcript ") || raw.starts_with("Runaway ") { return true }
+    false
+}
+
+/// Number of the first line after `i` that begins a `l.<n> ` error-context row (0 if none nearby).
+priv fn nearby_error_line(lines: Vec<str>, start: u64) -> u64 {
+    let j = start
+    let limit = std.num.min<u64>(lines.len(), start + 16u64)
+    while j < limit {
+        let l = lines[j].trim()
+        if l.starts_with("l.") {
+            let rest = l[2u64..l.len()]
+            let n = leading_u64(rest)
+            if n > 0u64 { return n }
+        }
+        if l.starts_with("!") || l.starts_with("LaTeX Warning") { break }
+        j += 1u64
+    }
+    0u64
+}
+
+/// Parses a TeX transcript. Error rows carry the file's line when the log provides it; warnings
+/// (`LaTeX Warning`, package/class warnings, overfull/underfull boxes) become `Warning` rows.
+pub fn parse_log(log: str) -> Vec<Diagnostic> {
+    let out: Vec<Diagnostic> = []
+    let lines: Vec<str> = log.split("\n")
+    let total = lines.len()
+    let i: u64 = 0
+    while i < total {
+        let raw = lines[i].trim_end()
+        if raw.len() == 0u64 {
+            i += 1u64
+            continue
+        }
+        if raw.starts_with("!") {
+            // Drop the trailing "==> Fatal error occurred" banner when it merely repeats failure.
+            let fatal_banner = raw.contains("Fatal error occurred")
+            if !fatal_banner {
+                let line = nearby_error_line(lines, i + 1u64)
+                out.push(Diagnostic { severity: .Error, line, message: raw.clone() })
+            }
+            i += 1u64
+            continue
+        }
+        if parse_file_line_error(raw) is .Some((line, first)) {
+            let message = first
+            let j = i + 1u64
+            while j < total {
+                let l = lines[j].trim_end()
+                if stops_continuation(l) { break }
+                message.push(l)
+                j += 1u64
+            }
+            out.push(Diagnostic { severity: .Error, line, message })
+            i = j
+            continue
+        }
+        if is_warning_start(raw) {
+            let line = warning_line(raw)
+            let message = raw.trim().clone()
+            let j = i + 1u64
+            while j < total {
+                let l = lines[j].trim_end()
+                if stops_continuation(l) { break }
+                message.push(l)
+                j += 1u64
+            }
+            out.push(Diagnostic { severity: .Warning, line, message })
+            i = j
+            continue
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Byte offset where 1-based `line` starts in `text` (0 for line 1, end-of-text when past EOF).
+pub fn line_start_offset(text: str, line: u64) -> u64 {
+    if line <= 1u64 { return 0u64 }
+    let cur: u64 = 1u64
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        if text.byte(i) == 10u8 {
+            cur += 1u64
+            if cur == line { return i + 1u64 }
+        }
+        i += 1u64
+    }
+    n
+}
+
+pub fn count_errors(ds: Vec<Diagnostic>) -> u64 {
+    let n: u64 = 0
+    for d in ds { if d.severity is .Error { n += 1u64 } }
+    n
+}
+
+pub fn count_warnings(ds: Vec<Diagnostic>) -> u64 {
+    let n: u64 = 0
+    for d in ds { if d.severity is .Warning { n += 1u64 } }
+    n
+}
+
+test "file-line errors keep their line and join wrapped messages" {
+    let log = "This is pdfTeX\n(./main.tex\n./main.tex:12: Undefined control se\nquence.\nl.12 \\foo\n                   {x}\nThe control sequence at the end of the top line\n)\n"
+    let ds = parse_log(log)
+    assert ds.len() == 1u64
+    assert ds[0].severity is .Error
+    assert ds[0].line == 12u64
+    assert ds[0].message == "Undefined control sequence."
+}
+
+test "windows drive paths in file-line errors keep the path colon" {
+    let got = parse_file_line_error("c:/Users/Ada/doc.tex:3: LaTeX Error: Environment itemize undefined.")
+    let .Some((line, msg)) = got else { assert false; return }
+    assert line == 3u64
+    assert msg == "LaTeX Error: Environment itemize undefined."
+    assert parse_file_line_error("plain text").is_none()
+}
+
+test "bang errors pick the nearby l.N context line" {
+    let log = "! File ended while scanning use of \\@xdblarg.\n<inserted text>\n                \\par\nl.9 \\section{Sin cerrar\n                             \nI suspect you have forgotten a `}', causing me\n"
+    let ds = parse_log(log)
+    assert ds.len() == 1u64
+    assert ds[0].severity is .Error
+    assert ds[0].line == 9u64
+    assert ds[0].message == "! File ended while scanning use of \\@xdblarg."
+}
+
+test "warnings record input lines and overfull boxes" {
+    let log = "LaTeX Warning: Reference `sec:x' on page 1 undefined on input line 42.\nPackage hyperref Warning: Token not allowed in a PDF string\n(hyperref)                removing `math shift'.\nOverfull \\hbox (12.0pt too wide) in paragraph at lines 7--9\nUnderfull \\hbox (badness 10000) in paragraph at lines 20--21\n"
+    let ds = parse_log(log)
+    assert ds.len() == 4u64
+    assert ds[0].severity is .Warning && ds[0].line == 42u64
+    assert ds[1].severity is .Warning && ds[1].line == 0u64
+    assert ds[2].severity is .Warning && ds[2].line == 7u64
+    assert ds[3].severity is .Warning && ds[3].line == 20u64
+    assert count_warnings(ds) == 4u64 && count_errors(ds) == 0u64
+}
+
+test "fatal banner is dropped but real errors survive" {
+    let log = "! Emergency stop.\n<*> ./bad.tex\n!  ==> Fatal error occurred, no output PDF file produced!\n"
+    let ds = parse_log(log)
+    assert ds.len() == 1u64
+    assert ds[0].message == "! Emergency stop."
+}
+
+test "line_start_offset maps lines to byte offsets" {
+    let text = "uno\ndos\ntres\n"
+    assert line_start_offset(text, 1u64) == 0u64
+    assert line_start_offset(text, 2u64) == 4u64
+    assert line_start_offset(text, 3u64) == 8u64
+    assert line_start_offset(text, 4u64) == 13u64
+    assert line_start_offset(text, 99u64) == 13u64
+    assert line_start_offset("", 2u64) == 0u64
+}

@@ -1,0 +1,170 @@
+/// LaTeX engines: names, serialization, and latexmk argument construction.
+namespace gacertex
+
+@derive(Copy, Eq) pub enum Engine { LatexmkPdf, LatexmkXelatex, LatexmkLualatex }
+
+pub fn Engine.code(e: Engine) -> str {
+    match e {
+        .LatexmkPdf => "pdf"
+        .LatexmkXelatex => "xelatex"
+        .LatexmkLualatex => "lualatex"
+    }
+}
+
+pub fn Engine.from_code(code: str) -> Engine {
+    let c = code.trim()
+    if std.text.eq_ignore_ascii_case(c, "xelatex") { return .LatexmkXelatex }
+    if std.text.eq_ignore_ascii_case(c, "lualatex") { return .LatexmkLualatex }
+    .LatexmkPdf
+}
+
+pub fn Engine.next(e: Engine) -> Engine {
+    match e {
+        .LatexmkPdf => .LatexmkXelatex
+        .LatexmkXelatex => .LatexmkLualatex
+        .LatexmkLualatex => .LatexmkPdf
+    }
+}
+
+/// Short label shown beside the `Engine` menu row.
+pub fn Engine.tag(e: Engine) -> str {
+    match e {
+        .LatexmkPdf => "latexmk · pdf"
+        .LatexmkXelatex => "latexmk · xelatex"
+        .LatexmkLualatex => "latexmk · lualatex"
+    }
+}
+
+pub fn Engine.flag(e: Engine) -> str {
+    match e {
+        .LatexmkPdf => "-pdf"
+        .LatexmkXelatex => "-xelatex"
+        .LatexmkLualatex => "-lualatex"
+    }
+}
+
+/// Arguments passed to `latexmk` to build `tex_path` into `out_dir`.
+/// `-file-line-error` gives the compact `file:line: message` diagnostics parsed by `parse_log`;
+/// `-synctex=1` leaves SyncTeX data for future jump-to-source support.
+pub fn latexmk_args(e: Engine, tex_path: str, out_dir: str) -> Vec<str> {
+    [
+        e.flag()
+        "-interaction=nonstopmode"
+        "-file-line-error"
+        "-synctex=1"
+        "-outdir=$out_dir"
+        tex_path.clone()
+    ]
+}
+
+/// `pdftoppm` arguments rasterizing one page of `pdf_path` to `<prefix>-<page>.png`.
+pub fn pdftoppm_args(pdf_path: str, prefix: str, page: u64, dpi: u64) -> Vec<str> {
+    [
+        "-png"
+        "-r"
+        "$dpi"
+        "-f"
+        "$page"
+        "-l"
+        "$page"
+        "-singlefile"
+        pdf_path.clone()
+        prefix.clone()
+    ]
+}
+
+pub fn join_path(base: str, child: str) -> str {
+    std.path.join_in(.Windows, base, child)
+}
+
+pub fn file_stem(path: str) -> str {
+    let trimmed = path.trim()
+    let end = trimmed.len()
+    // A trailing separator names a directory, not a `.tex` file.
+    if end == 0u64 { return "document" }
+    let tail = trimmed.byte(end - 1u64)
+    if tail == 92u8 || tail == 47u8 { return "document" }
+    let base = std.path.file_name_in(.Windows, trimmed) ?? ""
+    if base == "" || base.len() == 2u64 && base.byte(1u64) == 58u8 { return "document" }
+    let n = base.len()
+    let i = n
+    while i > 0u64 {
+        let c = base.byte(i - 1u64)
+        if c == 46u8 { return base[0..(i - 1u64)].clone() }
+        i -= 1u64
+    }
+    base.clone()
+}
+
+/// Stable 64-bit hash of a document path, used to name its build and thumbnail directories.
+pub fn path_key(path: str) -> str {
+    let h = std.hash.Xxh64.new(0x9e3779b97f4a7c15u64)
+    let bytes = std.bytes.of_str(std.text.ascii_lower_str(path.trim()))
+    std.hash.Xxh64.update(mut h, bytes.view_of())
+    let out = ""
+    std.text.push_u64(mut out, std.hash.Xxh64.finish(h))
+    out
+}
+
+pub fn parse_pdf_page_count(pdfinfo_output: str) -> u64 {
+    for line in pdfinfo_output.split("\n") {
+        let l = line.trim()
+        if l.starts_with("Pages:") {
+            return leading_u64(l[6u64..l.len()].trim())
+        }
+    }
+    0u64
+}
+
+test "engine codes and cycling" {
+    assert Engine.LatexmkPdf.code() == "pdf"
+    assert Engine.from_code("xelatex") == Engine.LatexmkXelatex
+    assert Engine.from_code("luaLaTeX") == Engine.LatexmkLualatex
+    assert Engine.LatexmkPdf.next() == Engine.LatexmkXelatex
+    assert Engine.LatexmkLualatex.next() == Engine.LatexmkPdf
+    assert Engine.from_code("nope") == Engine.LatexmkPdf
+    assert Engine.LatexmkPdf.tag() == "latexmk · pdf"
+}
+
+test "latexmk args keep Spanish paths as single arguments" {
+    let args = latexmk_args(.LatexmkPdf, "C:\\Users\\José\\Mi tesis\\capítulo 1.tex", "C:\\build\\a b")
+    assert args.len() == 6u64
+    assert args[0] == "-pdf"
+    assert args[1] == "-interaction=nonstopmode"
+    assert args[2] == "-file-line-error"
+    assert args[3] == "-synctex=1"
+    assert args[4] == "-outdir=C:\\build\\a b"
+    assert args[5] == "C:\\Users\\José\\Mi tesis\\capítulo 1.tex"
+    assert latexmk_args(.LatexmkXelatex, "a.tex", "o")[0] == "-xelatex"
+    assert latexmk_args(.LatexmkLualatex, "a.tex", "o")[0] == "-lualatex"
+}
+
+test "pdftoppm args render one page single-file" {
+    let a = pdftoppm_args("out\\doc.pdf", "out\\page", 3u64, 144u64)
+    assert a.len() == 10u64
+    assert a[0] == "-png" && a[1] == "-r" && a[2] == "144"
+    assert a[3] == "-f" && a[4] == "3" && a[5] == "-l" && a[6] == "3"
+    assert a[7] == "-singlefile" && a[8] == "out\\doc.pdf" && a[9] == "out\\page"
+}
+
+test "file stems survive dots and accents" {
+    assert file_stem("C:\\tmp\\capítulo 1.tex") == "capítulo 1"
+    assert file_stem("C:\\tmp\\a.b.tex") == "a.b"
+    assert file_stem("C:\\tmp\\noext") == "noext"
+    assert file_stem("C:\\tmp\\") == "document"
+}
+
+test "pdfinfo pages line parses" {
+    let out = "Title:          Prueba\nProducer:       pdfTeX\nPages:          7\nPage size:      595 x 842 pts\n"
+    assert parse_pdf_page_count(out) == 7u64
+    assert parse_pdf_page_count("") == 0u64
+}
+
+test "path_key is stable and separates different paths" {
+    let a = path_key("C:\\docs\\Uno.tex")
+    let b = path_key("c:\\docs\\uno.tex")
+    let c = path_key("C:\\docs\\Dos.tex")
+    assert a == b
+    assert a != c
+    assert a.len() > 0u64
+}

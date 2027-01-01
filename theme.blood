@@ -1,0 +1,157 @@
+/// GacerTex visual language: paper/ink palettes and type scale inspired by editorial grids
+/// (wearetwoo.com/menu): pure black and white, warm paper grey, hairlines, and Inter Tight.
+namespace gacertex
+
+@derive(Copy, Eq) pub enum ThemeKind { Paper, Ink }
+
+pub fn ThemeKind.code(k: ThemeKind) -> str {
+    match k {
+        .Paper => "paper",
+        .Ink => "ink",
+    }
+}
+
+pub fn ThemeKind.from_code(code: str) -> ThemeKind {
+    if std.text.eq_ignore_ascii_case(code.trim(), "ink") { .Ink } else { .Paper }
+}
+
+pub fn ThemeKind.toggled(k: ThemeKind) -> ThemeKind {
+    match k {
+        .Paper => .Ink,
+        .Ink => .Paper,
+    }
+}
+
+pub fn ThemeKind.label(k: ThemeKind) -> str {
+    match k {
+        .Paper => "Papel",
+        .Ink => "Tinta",
+    }
+}
+
+pub fn theme_label(lang: Lang, k: ThemeKind) -> str {
+    match (lang, k) {
+        (.Es, .Paper) => "Papel"
+        (.Es, .Ink) => "Tinta"
+        (.En, .Paper) => "Paper"
+        (.En, .Ink) => "Ink"
+    }
+}
+
+/// Font face slots registered on the window at startup (see `register_fonts`).
+pub const F_TEXT: u8 = 16u8
+pub const F_MED: u8 = 17u8
+pub const F_SEMI: u8 = 18u8
+pub const F_BOLD: u8 = 19u8
+pub const F_LIGHT: u8 = 20u8
+pub const F_MONO: u8 = 21u8
+pub const F_MONO_MED: u8 = 22u8
+pub const F_MONO_SEMI: u8 = 23u8
+
+pub struct Palette {
+    pub bg: ui.Color
+    pub paper: ui.Color
+    pub ink: ui.Color
+    pub muted: ui.Color
+    pub faint: ui.Color
+    pub hairline: ui.Color
+    pub strong: ui.Color
+    pub inverse_bg: ui.Color
+    pub inverse_fg: ui.Color
+    pub inverse_muted: ui.Color
+    pub inverse_hairline: ui.Color
+    pub shadow: ui.Color
+    pub scrim: ui.Color
+    pub code_ink: ui.Color
+}
+
+@budget(max_heap_allocs: 0)
+priv fn hex(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+@budget(max_heap_allocs: 0)
+pub fn palette(kind: ThemeKind) -> Palette {
+    match kind {
+        .Paper => Palette {
+            bg: hex(0xf4f4f4)
+            paper: hex(0xffffff)
+            ink: hex(0x000000)
+            muted: hex(0x767676)
+            faint: hex(0xaeaeae)
+            hairline: hex(0xe8e8e8)
+            strong: hex(0x000000)
+            inverse_bg: hex(0x000000)
+            inverse_fg: hex(0xffffff)
+            inverse_muted: hex(0x9c9c9c)
+            inverse_hairline: hex(0x2b2b2b)
+            shadow: ui.Color.from_rgb(0x000000, 0.14)
+            scrim: ui.Color.from_rgb(0x000000, 0.35)
+            code_ink: hex(0x111111)
+        },
+        .Ink => Palette {
+            bg: hex(0x0a0a0a)
+            paper: hex(0x111111)
+            ink: hex(0xf4f4f4)
+            muted: hex(0x9a9a9a)
+            faint: hex(0x5e5e5e)
+            hairline: hex(0x262626)
+            strong: hex(0xf4f4f4)
+            inverse_bg: hex(0xf4f4f4)
+            inverse_fg: hex(0x000000)
+            inverse_muted: hex(0x606060)
+            inverse_hairline: hex(0xd9d9d9)
+            shadow: ui.Color.from_rgb(0x000000, 0.55)
+            scrim: ui.Color.from_rgb(0x000000, 0.55)
+            code_ink: hex(0xf0f0f0)
+        },
+    }
+}
+
+/// UI/body font at `size` pt.
+@budget(max_heap_allocs: 0)
+pub fn sans(size: f32) -> ui.Font { ui.Font.sized(size, F_TEXT) }
+
+@budget(max_heap_allocs: 0)
+pub fn sans_face(size: f32, face: u8) -> ui.Font { ui.Font.sized(size, face) }
+
+/// Monospace font (editor, metadata tags, numbers).
+@budget(max_heap_allocs: 0)
+pub fn mono(size: f32) -> ui.Font { ui.Font.sized(size, F_MONO) }
+
+@budget(max_heap_allocs: 0)
+pub fn mono_face(size: f32, face: u8) -> ui.Font { ui.Font.sized(size, face) }
+
+// ---- Type scale (points), mirroring the reference site's display-to-caption rhythm ----
+
+pub const TYPE_HERO: f32 = 60.0
+pub const TYPE_H1: f32 = 40.0
+pub const TYPE_H2: f32 = 26.0
+pub const TYPE_H3: f32 = 19.0
+pub const TYPE_BODY: f32 = 15.0
+pub const TYPE_SMALL: f32 = 13.0
+pub const TYPE_MICRO: f32 = 11.0
+
+// ---- Layout rhythm ----
+
+pub const PAGE_PAD: f32 = 40.0
+pub const GUTTER: f32 = 40.0
+pub const HEADER_H: f32 = 64.0
+pub const SHEET_PEEK: f32 = 32.0
+pub const SHEET_PEEK_HOVER: f32 = 56.0
+
+test "theme kinds round trip" {
+    assert ThemeKind.Paper.toggled() == ThemeKind.Ink
+    assert ThemeKind.Ink.toggled() == ThemeKind.Paper
+    assert ThemeKind.from_code("ink") == ThemeKind.Ink
+    assert ThemeKind.from_code("paper") == ThemeKind.Paper
+    assert ThemeKind.from_code("") == ThemeKind.Paper
+    assert ThemeKind.Paper.code() == "paper"
+}
+
+test "palettes disagree on background lightness" {
+    let p = palette(ThemeKind.Paper)
+    let i = palette(ThemeKind.Ink)
+    assert p.bg != i.bg
+    assert p.ink != i.ink
+    assert p.paper != i.paper
+    assert p.inverse_bg == p.ink
+}

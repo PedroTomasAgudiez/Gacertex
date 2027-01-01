@@ -1,0 +1,145 @@
+/// Persistent preferences (language, theme, engine, recent documents) and app data folders.
+namespace gacertex
+
+pub const RECENT_LIMIT: u64 = 12u64
+
+pub struct Prefs {
+    pub lang: Lang = Lang.Es
+    pub theme: ThemeKind = ThemeKind.Paper
+    pub engine: Engine = Engine.LatexmkPdf
+    pub recent: Vec<str> = []
+}
+
+pub fn Prefs.new() -> Prefs { Prefs {} }
+
+/// Line-based settings file: `key=value`, one `recent=<path>` row per recent document.
+pub fn prefs_encode(p: Prefs) -> str {
+    let out = ""
+    out.push("lang=${p.lang.code()}\n")
+    out.push("theme=${p.theme.code()}\n")
+    out.push("engine=${p.engine.code()}\n")
+    for path in p.recent {
+        out.push("recent=$path\n")
+    }
+    out
+}
+
+pub fn prefs_decode(text: str) -> Prefs {
+    let p = Prefs {}
+    let recents: Vec<str> = []
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.len() == 0u64 || line.starts_with("#") { continue }
+        let eq = try { std.text.find(line, "=")? } catch { std.NotFound { .. } => continue }
+        let key = line[0..eq].trim()
+        let value = line[(eq + 1u64)..line.len()].trim()
+        if key == "lang" {
+            p.lang = Lang.from_code(value)
+        } else if key == "theme" {
+            p.theme = ThemeKind.from_code(value)
+        } else if key == "engine" {
+            p.engine = Engine.from_code(value)
+        } else if key == "recent" && value.len() > 0u64 {
+            recents.push(value.clone())
+        }
+    }
+    // `prefs_add_recent` puts each path at the front, so insert the file's rows back to front.
+    let k = recents.len()
+    while k > 0u64 {
+        k -= 1u64
+        prefs_add_recent(mut p, recents[k].clone())
+    }
+    p
+}
+
+/// Puts `path` at the front of `recent`, deduplicating case-insensitively, capped at 12.
+pub fn recent_push(mut recent: Vec<str>, path: str) {
+    let trimmed = path.trim()
+    if trimmed.len() == 0u64 { return }
+    let i: u64 = 0
+    while i < recent.len() {
+        if std.text.eq_ignore_ascii_case(recent[i].trim(), trimmed) {
+            let _ = try { recent.remove(i)?; true } catch { std.NotFound { .. } => false }
+        } else {
+            i += 1u64
+        }
+    }
+    let _ = try { recent.insert(0u64, trimmed.clone())?; true } catch { std.NotFound { .. } => false }
+    while recent.len() > RECENT_LIMIT {
+        let _ = recent.pop() ?? ""
+    }
+}
+
+pub fn prefs_add_recent(mut p: Prefs, path: str) {
+    recent_push(mut p.recent, path)
+}
+
+// ---- Data folders (all under the per-user cache directory) ----
+
+pub fn data_root() -> str needs { std.sys.Env } {
+    let base = std.sys.cache_dir() ?? std.sys.temp_dir()
+    join_path(base, "GacerTex")
+}
+
+pub fn build_root() -> str needs { std.sys.Env } { join_path(data_root(), "build") }
+pub fn thumbs_root() -> str needs { std.sys.Env } { join_path(data_root(), "thumbs") }
+pub fn fonts_cache_root() -> str needs { std.sys.Env } { join_path(data_root(), "fonts") }
+
+pub fn doc_build_dir(path: str) -> str needs { std.sys.Env } {
+    join_path(build_root(), path_key(path))
+}
+
+pub fn doc_thumb_path(path: str) -> str needs { std.sys.Env } {
+    join_path(thumbs_root(), "${path_key(path)}.png")
+}
+
+pub fn settings_path() -> Option<str> needs { std.sys.Env } {
+    let .Some(dir) = std.sys.config_dir() else { return .None }
+    .Some(join_path(join_path(dir, "GacerTex"), "settings.conf"))
+}
+
+test "prefs round trip keeps order and language" {
+    let p = Prefs { lang: .En, theme: .Ink, engine: .LatexmkLualatex }
+    prefs_add_recent(mut p, "C:\\docs\\uno.tex")
+    prefs_add_recent(mut p, "C:\\docs\\dos.tex")
+    prefs_add_recent(mut p, "c:\\DOCS\\UNO.TEX")
+    assert p.recent.len() == 2u64
+    assert p.recent[0] == "c:\\DOCS\\UNO.TEX"
+    let again = prefs_decode(prefs_encode(p))
+    assert again.lang == Lang.En
+    assert again.theme == ThemeKind.Ink
+    assert again.engine == Engine.LatexmkLualatex
+    assert again.recent.len() == 2u64
+    assert again.recent[0] == "c:\\DOCS\\UNO.TEX"
+    assert again.recent[1] == "C:\\docs\\dos.tex"
+}
+
+test "prefs decode tolerates junk lines and comments" {
+    let text = "# comment\n\nlang=en\nbroken line\ntheme=ink\nengine=xelatex\nrecent=C:\\a b\\c=d.tex\n"
+    let p = prefs_decode(text)
+    assert p.lang == Lang.En
+    assert p.theme == ThemeKind.Ink
+    assert p.engine == Engine.LatexmkXelatex
+    assert p.recent.len() == 1u64
+    assert p.recent[0] == "C:\\a b\\c=d.tex"
+}
+
+test "recent list is capped" {
+    let p = Prefs {}
+    for i in 0..20u64 {
+        prefs_add_recent(mut p, "C:\\docs\\doc${i}.tex")
+    }
+    assert p.recent.len() == RECENT_LIMIT
+    assert p.recent[0] == "C:\\docs\\doc19.tex"
+    prefs_add_recent(mut p, "C:\\docs\\doc5.tex")
+    assert p.recent[0] == "C:\\docs\\doc5.tex"
+    assert p.recent.len() == RECENT_LIMIT
+}
+
+test "empty prefs fall back to Spanish paper and latexmk pdf" {
+    let p = prefs_decode("")
+    assert p.lang == Lang.Es
+    assert p.theme == ThemeKind.Paper
+    assert p.engine == Engine.LatexmkPdf
+    assert p.recent.len() == 0u64
+}

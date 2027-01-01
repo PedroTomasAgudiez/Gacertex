@@ -1,0 +1,132 @@
+/// GacerTex entry point: opens the native window, registers fonts and preferences, and drives the
+/// low-level `ui.Scene` loop so side effects (dialogs, compile, PDF rasterization) run between frames.
+namespace gacertex
+
+priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.desktop.Host } {
+    let args = std.os.args()
+    let shot_path = ""
+    let shot_frames: u64 = 0u64
+    let open_path: Option<str> = .None
+    let flag_fresh = false
+    let flag_menu = false
+    let flag_templates = false
+    let flag_ink = false
+    let flag_en = false
+    let flag_compile = false
+    let hover_on = false
+    let hover_x: f32 = 0.0
+    let hover_y: f32 = 0.0
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--shot" && i + 1u64 < args.len() {
+            shot_path = args[i + 1u64].clone()
+            shot_frames = 64u64
+            i += 1u64
+        } else if a == "--open" && i + 1u64 < args.len() {
+            open_path = .Some(args[i + 1u64].clone())
+            i += 1u64
+        } else if a == "--hover" && i + 2u64 < args.len() {
+            hover_on = true
+            hover_x = (std.num.parse_f64(args[i + 1u64]) ?? 0.0).to_f32()
+            hover_y = (std.num.parse_f64(args[i + 2u64]) ?? 0.0).to_f32()
+            i += 2u64
+        } else if a == "--fresh" {
+            flag_fresh = true
+        } else if a == "--menu" {
+            flag_menu = true
+        } else if a == "--templates" {
+            flag_menu = true
+            flag_templates = true
+        } else if a == "--ink" {
+            flag_ink = true
+        } else if a == "--en" {
+            flag_en = true
+        } else if a == "--compile" {
+            flag_compile = true
+        }
+        i += 1u64
+    }
+    let .Some(state) = new_state("") else { return 3u8 }
+    if flag_fresh { state.settings_loaded = true }
+    load_prefs(mut state)
+    if flag_ink { state.theme = .Ink }
+    if flag_en { state.lang = .En }
+    state.applied_theme = state.theme
+    let native_theme = if state.theme is .Ink { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    let sh = ui.Window.open(1180.0, 760.0, "GacerTex", native_theme, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    register_fonts(mut sh)
+    state.tex_bin = find_tex_bin()
+    if open_path is .Some(p) { state.pending_open = .Some(p) }
+    state.want_thumbs = state.screen is .Home
+    // First effects pass: open a requested file and load recent-document thumbnails.
+    let _ = run_effects(mut state, mut sh)
+    if flag_menu {
+        state.sheet_open = true
+        state.sheet_view = if flag_templates { .Templates } else { .Menu }
+        state.reveal = menu_rows(state.sheet_view)
+    }
+    if flag_compile && state.screen is .Edit && state.doc.path is .Some(_) {
+        state.want_compile = true
+    }
+    let scene = ui.Scene.open<Msg>(256u64, 1180.0, 760.0)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    // Boot queues the staggered home-list timers through the normal effect pump.
+    ui.dispatch_with(mut scene, mut state, Msg.Boot, app_draw, app_on)
+    scene.invalidate()
+    let open = true
+    let frames: u64 = 0u64
+    while open {
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+        let n = sh.poll_window(12u64, mut into, mut scene, ui.OutlineText {}, true)
+        let k: u64 = 0
+        while k < n {
+            // Drive scene time from our own wall clock below, not the host's tick epoch.
+            if into[k].kind == ui.engine.EV_TICK {
+                k += 1u64
+                continue
+            }
+            if !sh.route_event_with(into[k], mut scene, mut state, app_draw, app_on) { open = false }
+            k += 1u64
+        }
+        if !open { break }
+        let now_ns = std.time.wall_ns().to_u64()
+        scene.input_with(mut state, .Tick { now_ns }, app_draw, app_on)
+        let changed = false
+        if state.want_compile {
+            state.want_compile = false
+            state.compile_status = .Running
+            state.compile_note = ""
+            scene.invalidate()
+            let k0 = scene.step_host_with(state, mut sh, app_draw)
+            if !(k0 is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, k0, true) }
+            compile_now(mut state)
+            scene.invalidate()
+            changed = true
+        }
+        if run_effects(mut state, mut sh) { changed = true }
+        if hover_on && frames == 3u64 {
+            scene.input_with(mut state, .Move { x: hover_x, y: hover_y }, app_draw, app_on)
+            changed = true
+        }
+        if changed { scene.invalidate() }
+        let kind = scene.step_host_with(state, mut sh, app_draw)
+        if !(kind is ui.engine.FrameKind.Idle) {
+            let _ = sh.present(mut scene, kind, scene.wants_frame())
+        }
+        frames += 1u64
+        if shot_frames > 0u64 && frames >= shot_frames {
+            let _ = sh.screenshot(shot_path)
+            break
+        }
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        run_app()
+    }
+}
