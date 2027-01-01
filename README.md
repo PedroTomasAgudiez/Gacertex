@@ -35,6 +35,11 @@ sin Electron ni webview.
   en fórmula en bloque. El botón *Esquema* de la cabecera
   del editor despliega el índice de secciones; al hacer clic en una entrada, el cursor salta a esa
   línea y el editor se desplaza hasta mostrarla.
+- **Autocompletado de comandos LaTeX**: al escribir `\` aparece una lista flotante junto al cursor
+  con los comandos recomendados; al seguir escribiendo se filtra por prefijo y, dentro de una
+  fórmula, prioriza comandos matemáticos como `\frac`, `\sqrt`, `\sum` o `\int`. `↑`/`↓` mueven la
+  selección, `Tab` o `Enter` aceptan, `Esc` cierra y un clic en una fila también la acepta. Algunos
+  comandos insertan llaves con el cursor dentro, como `\begin{}`, `\frac{}{}` o `\sqrt{}`.
 - **Vista previa de fórmulas en vivo**: mientras editas dentro de una fórmula LaTeX (`$…$`,
   `$$…$$`, `\(…\)`, `\[…\]` o entornos como `equation`, `align`, `gather`, `multline`,
   `eqnarray` o `displaymath`) aparece una pestaña flotante junto a la fórmula con un prerrender de
@@ -107,7 +112,7 @@ sin Electron ni webview.
 Desde la raíz del repositorio:
 
 ```powershell
-blood test                                   # 89 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 97 pruebas (incluye compilación real con TeX Live)
 blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
@@ -139,8 +144,10 @@ vista previa de fórmulas en vivo.
 - **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
   editor se desplaza para mantener visible el cursor. Escribir `$`, `$$`, `\(` o `\[` completa el
-  cierre automáticamente. Si el cursor está dentro de una fórmula, aparece una pestaña flotante
-  con su prerrender; se oculta al salir de la fórmula, abrir el menú o perder el foco del editor.
+  cierre automáticamente. Escribir `\` abre el autocompletado de comandos; `Tab`/`Enter` aceptan la
+  sugerencia y `Esc` lo cierra. Si el cursor está dentro de una fórmula, aparece una pestaña
+  flotante con su prerrender; se oculta al salir de la fórmula, abrir el menú o perder el foco del
+  editor.
 - **División de paneles**: arrastra la línea vertical entre el editor y la vista previa para
   cambiar el reparto de anchura; se mantiene entre 28 % y 72 % para que ambos paneles sigan siendo
   utilizables.
@@ -191,9 +198,10 @@ comprueba guardado, compilación, SyncTeX de ida y vuelta y rasterizado de fórm
 #### Flags de desarrollo
 
 `--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--formula` (coloca el
-cursor en una fórmula para la captura), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignora
-los ajustes guardados), `--hover <x> <y>` (simula el puntero para capturas), `--zoom <pct>` y
-`--pan <pt>` (vista previa ampliada). Se usaron para generar las imágenes de `docs/screenshots`.
+cursor en una fórmula para la captura), `--complete` (abre el autocompletado al final del
+documento), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignora los ajustes guardados),
+`--hover <x> <y>` (simula el puntero para capturas), `--zoom <pct>` y `--pan <pt>` (vista previa
+ampliada). Se usaron para generar las imágenes de `docs/screenshots`.
 
 ### Estado y siguientes pasos
 
@@ -223,6 +231,11 @@ and draws its window with Direct3D 12 and DirectWrite (`pkg/ui`); there is no El
 
 ### Features
 
+- **LaTeX command autocomplete**: typing `\` opens a floating list of recommended commands next to
+  the caret; typing further filters by prefix and, inside math, prioritizes math commands such as
+  `\frac`, `\sqrt`, `\sum` or `\int`. `↑`/`↓` move the selection, `Tab` or `Enter` accept, `Esc`
+  closes, and clicking a row also accepts. Some commands insert braces with the caret inside, such
+  as `\begin{}`, `\frac{}{}` or `\sqrt{}`.
 - **LaTeX code editor with syntax highlighting**: line numbers, highlighting for commands,
   braces, math and comments, soft wrap, mouse selection, clipboard (`Ctrl+C`/`X`/`V`/`A`) and
   undo/redo (`Ctrl+Z`/`Ctrl+Y`). Typing `$`, `$$`, `\(` or `\[` automatically inserts the matching
@@ -280,7 +293,7 @@ and draws its window with Direct3D 12 and DirectWrite (`pkg/ui`); there is no El
 From the repository root:
 
 ```powershell
-blood test                                   # 89 tests (includes real TeX Live compilation)
+blood test                                   # 97 tests (includes real TeX Live compilation)
 blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
@@ -309,7 +322,8 @@ Open `examples/articulo.tex` from the home view, or run
   07 Engine · 08 Theme · 09 Language`.
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
-  caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. When the caret is
+  caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. Typing `\` opens
+  command autocomplete; `Tab`/`Enter` accept the suggestion and `Esc` closes it. When the caret is
   inside a formula, a floating preview tab appears with its prerender; it hides when leaving the
   formula, opening the menu or blurring the editor.
 - **Pane divider**: drag the vertical line between the editor and the preview to change the width
@@ -359,9 +373,10 @@ saving, builds, two-way SyncTeX and formula rasterization.
 #### Development flags
 
 `--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--formula` (place the
-caret inside a formula for the capture), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignore
-saved preferences), `--hover <x> <y>` (simulate the pointer for captures), `--zoom <pct>` and
-`--pan <pt>` (zoomed preview). They were used to produce `docs/screenshots`.
+caret inside a formula for the capture), `--complete` (open autocomplete at the end of the
+document), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignore saved preferences),
+`--hover <x> <y>` (simulate the pointer for captures), `--zoom <pct>` and `--pan <pt>` (zoomed
+preview). They were used to produce `docs/screenshots`.
 
 ### Status and roadmap
 

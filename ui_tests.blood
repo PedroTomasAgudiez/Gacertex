@@ -139,6 +139,34 @@ test "window shortcuts still work while the code editor has focus" {
     assert !s.sheet_open
 }
 
+test "typing backslash shows the completion popup and Tab accepts the highlighted command" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "")
+    s.win_w = 1180.0
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let first_row_y = HEADER_H + 1.0 + 52.0 + 8.0 + 8.0
+    w.input_with(mut s, .Down { x: 45.0, y: first_row_y }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: first_row_y }, app_draw, app_on)
+    w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 92u32 }, mods: ui.Mods {} }, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.completion.open
+    let popup = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("completion_layer").child("completion")
+    let r = w.rect_of(popup) ?? ui.Rect.zero()
+    assert r.w > 100.0 && r.h > 100.0
+    for ch in [115u32, 101u32, 99u32] {
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch }, mods: ui.Mods {} }, app_draw, app_on)
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.completion.query == "sec"
+    w.input_with(mut s, .Key { key: ui.KeyIn.Tab, mods: ui.Mods {} }, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.doc.textdoc.text() == r"\section"
+    assert !s.completion.open
+}
+
 test "dragging the divider resizes editor and preview panes" {
     let .Some(s) = new_state("") else { assert false; return }
     install_doc(mut s, .None, "Sin título", "hola")

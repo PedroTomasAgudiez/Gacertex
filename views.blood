@@ -491,6 +491,78 @@ priv fn draw_formula_tab(s: State, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+@derive(Copy) priv struct CompletionPos {
+    x: f32
+    y: f32
+    w: f32
+}
+
+priv fn completion_geom(s: State, vw: f32, vh: f32, count: u64) -> Option<CompletionPos> {
+    let pane_w = (vw - SPLIT_W) * s.split
+    let pane_h = vh - (HEADER_H + 1.0) - SHEET_PEEK
+    if pane_w < 120.0 || pane_h < 120.0 || count == 0u64 { return .None }
+    let outline_h = if s.outline_open {
+        if s.outline.len() == 0u64 { 36.0 } else { std.num.min<f32>(170.0, s.outline.len().to_f32() * 30.0 + 8.0) + 2.0 }
+    } else { 0.0 }
+    let diag_h = if s.diagnostics.len() > 0u64 { 163.0 } else { 0.0 }
+    let scroll_top = 52.0 + outline_h
+    let scroll_h = pane_h - 52.0 - outline_h - diag_h
+    if scroll_h < 60.0 { return .None }
+    let w = std.num.min<f32>(380.0, std.num.max<f32>(180.0, pane_w - 32.0))
+    let card_h = count.to_f32() * 28.0 + 8.0
+    let cols = editor_text_cols(vw, s.split)
+    let text = s.doc.textdoc.text()
+    let rows = wrap_rows(text, cols)
+    let (ar, ac) = caret_visual(text, rows, s.completion.start)
+    let row_top = scroll_top + 8.0 + ar.to_f32() * EDITOR_LINE_H - s.editor_scroll
+    let row_bottom = row_top + EDITOR_LINE_H
+    if row_bottom <= scroll_top + 2.0 || row_top >= scroll_top + scroll_h - 2.0 { return .None }
+    let limit_top = scroll_top + 6.0
+    let limit_bottom = scroll_top + scroll_h - 6.0
+    let below = row_bottom + 6.0
+    let above = row_top - 6.0 - card_h
+    let y = if below + card_h <= limit_bottom {
+        below
+    } else if above >= limit_top {
+        above
+    } else {
+        let max_y = std.num.max<f32>(limit_top, limit_bottom - card_h)
+        std.num.min<f32>(max_y, std.num.max<f32>(limit_top, below))
+    }
+    let text_x = PAGE_PAD + EDITOR_GUTTER + ac.to_f32() * EDITOR_ADV
+    let max_x = std.num.max<f32>(16.0, pane_w - w - 16.0)
+    let x = std.num.max<f32>(16.0, std.num.min<f32>(text_x, max_x))
+    .Some(CompletionPos { x, y, w })
+}
+
+priv fn draw_completion_popup(s: State, p: Palette, mut v: ui.View<Msg>, items: Vec<CompletionItem>, w: f32) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.formula_bg), border_w: 1.0, border: .Some(p.formula_hairline),
+        radius: 2.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 4.0 },
+        shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.18,
+    })
+    v.col("completion", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 0.0, style: card_st }) { mut v =>
+        for i in 0..items.len() {
+            let item = items[i]
+            let selected = i == s.completion.index
+            let row_bg = if selected { p.formula_ink } else { p.formula_bg }
+            let row_st = v.style(ui.Style { bg: .Some(row_bg), pad: pad_xy(10.0, 0.0) })
+            let cmd_col = if selected { p.formula_bg } else { p.formula_ink }
+            let desc_col = if selected { p.formula_bg } else { p.formula_muted }
+            let cmd_st = ink_style(mut v, mono_face(11.5, F_MONO_SEMI), cmd_col)
+            let label = "\\${item.name}"
+            let desc = if s.lang is .Es { item.desc_es.clone() } else { item.desc_en.clone() }
+            let desc_font = ui.Font { size_pt: 11.5, face: F_TEXT, line_height: 15.0, align: ui.TextAlign.Left }
+            let desc_st = ink_style(mut v, desc_font, desc_col)
+            v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, gap: 10.0, style: row_st }) { mut v =>
+                v.on_click(.AcceptCompletion(i))
+                v.text_box("c", label, ui.Sizing.Fixed { pt: 128.0 }, ui.Sizing.Hug, cmd_st)
+                v.text_box("d", desc, ui.Sizing.Fill, ui.Sizing.Hug, desc_st)
+            }
+        }
+    }
+}
+
 priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
     let pane_st = v.style(ui.Style { bg: .Some(p.paper) })
     v.stack("editor_pane", ui.Box { w: .Fill, h: .Fill, style: pane_st }) { mut v =>
@@ -519,15 +591,26 @@ priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
                 draw_diagnostics(s, p, mut v)
             }
         }
-        if s.formula.active {
-            let vw = v.vp().w
-            let vh = v.vp().h
+        let vw = v.vp().w
+        let vh = v.vp().h
+        if s.formula.active && !s.completion.open {
             if formula_overlay_pos(s, vw, vh) is .Some(pos) {
                 v.col("formula_layer", ui.Box {
                     w: .Fill, h: .Fill
                     pad: ui.Insets { left: pos.0, top: pos.1, right: 0.0, bottom: 0.0 }
                 }) { mut v =>
                     draw_formula_tab(s, p, mut v)
+                }
+            }
+        }
+        if s.completion.open {
+            let items = filter_completions(s.completion.query, s.completion.in_math)
+            if completion_geom(s, vw, vh, items.len()) is .Some(pos) {
+                v.col("completion_layer", ui.Box {
+                    w: .Fill, h: .Fill
+                    pad: ui.Insets { left: pos.x, top: pos.y, right: 0.0, bottom: 0.0 }
+                }) { mut v =>
+                    draw_completion_popup(s, p, mut v, items, pos.w)
                 }
             }
         }

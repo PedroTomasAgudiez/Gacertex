@@ -1,0 +1,201 @@
+/// LaTeX command catalog, trigger detection and prefix filtering for the editor autocomplete popup.
+namespace gacertex
+
+pub const COMPLETION_LIMIT: u64 = 8u64;
+
+pub struct CompletionItem {
+    pub name: str
+    pub insert: str
+    pub caret_back: u64
+    pub in_math: bool
+    pub desc_es: str
+    pub desc_en: str
+}
+
+pub struct CompletionContext {
+    /// Byte offset of the triggering backslash.
+    pub start: u64
+    pub query: str
+    pub in_math: bool
+}
+
+priv fn is_cmd_char(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 64u8
+}
+
+/// Catalog format: name|tail|caret_back|in_math|desc_es|desc_en.
+/// The insertion is `\` + name + tail.
+priv const CATALOG: str = r"documentclass||0|0|Clase del documento|Document class
+usepackage||0|0|Cargar un paquete|Load a package
+begin|{}|1|0|Iniciar un entorno|Begin an environment
+end|{}|1|0|Cerrar un entorno|End an environment
+section||0|0|Sección|Section
+subsection||0|0|Subsección|Subsection
+subsubsection||0|0|Subsubsección|Subsubsection
+chapter||0|0|Capítulo|Chapter
+part||0|0|Parte|Part
+title||0|0|Título del documento|Document title
+author||0|0|Autor|Author
+date||0|0|Fecha|Date
+maketitle||0|0|Generar la portada|Render the title
+tableofcontents||0|0|Índice|Table of contents
+textbf|{}|1|0|Negrita|Bold text
+textit|{}|1|0|Cursiva|Italic text
+emph|{}|1|0|Énfasis|Emphasis
+texttt|{}|1|0|Monoespaciada|Monospaced text
+underline|{}|1|0|Subrayado|Underline
+footnote|{}|1|0|Nota al pie|Footnote
+label|{}|1|0|Etiqueta para referencias|Reference label
+ref|{}|1|0|Referencia cruzada|Cross reference
+cite|{}|1|0|Cita bibliográfica|Citation
+bibliography|{}|1|0|Bibliografía|Bibliography
+item||0|0|Elemento de lista|List item
+newpage||0|0|Nueva página|New page
+clearpage||0|0|Nueva página con figuras|New page with floats
+appendix||0|0|Inicio de apéndices|Start appendices
+includegraphics|{}|1|0|Insertar imagen|Insert image
+caption|{}|1|0|Leyenda|Caption
+centering||0|0|Centrar contenido|Center content
+noindent||0|0|Sin sangría|No indentation
+LaTeX||0|0|Logotipo LaTeX|LaTeX logo
+TeX||0|0|Logotipo TeX|TeX logo
+frac|{}{}|3|1|Fracción|Fraction
+sqrt|{}|1|1|Raíz cuadrada|Square root
+sum||0|1|Sumatorio|Summation
+int||0|1|Integral|Integral
+prod||0|1|Productorio|Product
+lim||0|1|Límite|Limit
+infty||0|1|Infinito|Infinity
+partial||0|1|Derivada parcial|Partial derivative
+alpha||0|1|Alfa|Alpha
+beta||0|1|Beta|Beta
+gamma||0|1|Gamma|Gamma
+delta||0|1|Delta|Delta
+theta||0|1|Theta|Theta
+lambda||0|1|Lambda|Lambda
+mu||0|1|Mu|Mu
+pi||0|1|Pi|Pi
+sigma||0|1|Sigma|Sigma
+omega||0|1|Omega|Omega
+times||0|1|Multiplicación|Multiplication
+cdot||0|1|Producto escalar|Dot product
+leq||0|1|Menor o igual|Less or equal
+geq||0|1|Mayor o igual|Greater or equal
+neq||0|1|Distinto|Not equal
+approx||0|1|Aproximado|Approximately
+to||0|1|Flecha hacia|Arrow to
+in||0|1|Pertenece|Element of
+left||0|1|Delimitador izquierdo|Left delimiter
+right||0|1|Delimitador derecho|Right delimiter
+text|{}|1|1|Texto dentro de fórmula|Text inside math
+mathbb|{}|1|1|Blackboard bold|Blackboard bold
+mathcal|{}|1|1|Caligráfica|Calligraphic
+mathrm|{}|1|1|Romano|Roman
+mathbf|{}|1|1|Negrita matemática|Bold math
+vec|{}|1|1|Vector|Vector
+hat|{}|1|1|Sombrero|Hat accent
+overline|{}|1|1|Barra superior|Overline
+"
+
+/// Active command-token context ending at `caret` (only when the caret is at the token's end).
+pub fn completion_context(text: str, caret: u64) -> Option<CompletionContext> {
+    let n = text.len()
+    let c = std.num.min<u64>(caret, n)
+    if c < n && is_cmd_char(text.byte(c)) { return .None }
+    let i = c
+    while i > 0u64 && is_cmd_char(text.byte(i - 1u64)) { i -= 1u64 }
+    if i == 0u64 || text.byte(i - 1u64) != 92u8 { return .None }
+    let slash = i - 1u64
+    let run_start = slash
+    while run_start > 0u64 && text.byte(run_start - 1u64) == 92u8 { run_start -= 1u64 }
+    if ((slash + 1u64 - run_start) % 2u64) == 0u64 { return .None }
+    let query = text[i..c].clone()
+    let spans = scan_math_spans(text)
+    let in_math = active_math_span(spans, c) is .Some(_)
+    .Some(CompletionContext { start: slash, query, in_math })
+}
+
+/// Commands matching `query`, prioritizing commands relevant to the current math/text context.
+pub fn filter_completions(query: str, in_math: bool) -> Vec<CompletionItem> {
+    let out: Vec<CompletionItem> = []
+    let q = std.text.ascii_lower_str(query)
+    let pass: u64 = 0
+    while pass < 2u64 {
+        let want_math = if pass == 0u64 { in_math } else { !in_math }
+        for raw in CATALOG.split("\n") {
+            if raw.len() == 0u64 { continue }
+            let p = raw.split("|")
+            if p.len() < 6u64 { continue }
+            let name = p[0].trim()
+            let math = p[3].trim() == "1"
+            if math != want_math { continue }
+            if q.len() > 0u64 {
+                let lower = std.text.ascii_lower_str(name)
+                if !lower.starts_with(q) { continue }
+            }
+            let tail = p[1]
+            let insert = if tail == "" { "\\${name}" } else { "\\${name}${tail}" }
+            let back = (std.num.parse_f64(p[2].trim()) ?? 0.0).to_u64()
+            out.push(CompletionItem {
+                name: name.clone(), insert, caret_back: back, in_math: math,
+                desc_es: p[4].trim().clone(), desc_en: p[5].trim().clone(),
+            })
+            if out.len() >= COMPLETION_LIMIT { return out }
+        }
+        pass += 1u64
+    }
+    out
+}
+
+test "completion context requires an unescaped backslash at the end of the token" {
+    let .Some(c) = completion_context(r"\sec", 4u64) else { assert false; return }
+    assert c.start == 0u64 && c.query == "sec" && !c.in_math
+    let .Some(d) = completion_context(r"hola \sec", 9u64) else { assert false; return }
+    assert d.start == 5u64 && d.query == "sec"
+    assert completion_context(r"\section", 4u64) is .None
+    let .Some(e) = completion_context(r"\section", 8u64) else { assert false; return }
+    assert e.start == 0u64 && e.query == "section"
+    // A doubled backslash is a line break, not a command starter.
+    assert completion_context(r"\\", 2u64) is .None
+    assert completion_context(r"a \\ sec", 7u64) is .None
+}
+
+test "completion context detects math mode" {
+    let src = r"$x + \al"
+    let .Some(ctx) = completion_context(src, src.len()) else { assert false; return }
+    assert ctx.query == "al" && ctx.in_math
+    let text = r"texto \al"
+    let .Some(ctx2) = completion_context(text, text.len()) else { assert false; return }
+    assert !ctx2.in_math
+}
+
+test "completion filter is prefix based and context ranked" {
+    let text_top = filter_completions("", false)
+    assert text_top.len() == COMPLETION_LIMIT
+    assert text_top[0].name == "documentclass"
+    let math_top = filter_completions("", true)
+    assert math_top[0].name == "frac" && math_top[0].in_math
+    let sec = filter_completions("sec", false)
+    assert sec.len() == 1u64
+    assert sec[0].insert == r"\section"
+    let sub = filter_completions("sub", false)
+    assert sub.len() >= 2u64
+    assert sub[0].insert == r"\subsection"
+    assert sub[1].insert == r"\subsubsection"
+    let frac = filter_completions("fra", true)
+    assert frac.len() == 1u64
+    assert frac[0].insert == r"\frac{}{}" && frac[0].caret_back == 3u64
+    let begin = filter_completions("beg", false)
+    assert begin.len() == 1u64
+    assert begin[0].insert == r"\begin{}" && begin[0].caret_back == 1u64
+    assert filter_completions("zzz", false).len() == 0u64
+    // Math commands stay available in text and vice versa.
+    assert filter_completions("alp", false).len() == 1u64
+    assert filter_completions("sec", true).len() == 1u64
+    assert filter_completions("alp", true)[0].insert == r"\alpha"
+}
+
+test "latex logo completion keeps its capitalization" {
+    let l = filter_completions("lat", false)
+    assert l.len() == 1u64 && l[0].insert == r"\LaTeX"
+}

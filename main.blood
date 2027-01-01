@@ -15,6 +15,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let flag_compile = false
     let flag_outline = false
     let flag_formula = false
+    let flag_complete = false
     let hover_on = false
     let hover_x: f32 = 0.0
     let hover_y: f32 = 0.0
@@ -52,6 +53,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             flag_outline = true
         } else if a == "--formula" {
             flag_formula = true
+        } else if a == "--complete" {
+            flag_complete = true
         } else if a == "--zoom" && i + 1u64 < args.len() {
             zoom_flag = (std.num.parse_f64(args[i + 1u64]) ?? 100.0).to_f32()
             i += 1u64
@@ -91,6 +94,13 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             state.editor.focused = true
             state.reveal_caret = true
         }
+    }
+    if flag_complete && state.screen is .Edit {
+        let end = state.doc.textdoc.len()
+        state.editor.selection = ui.doc.Selection { anchor: end, caret: end }
+        state.editor.focused = true
+        state.reveal_caret = true
+        update_completion_after_edit(mut state)
     }
     if flag_compile && state.screen is .Edit && state.doc.path is .Some(_) {
         state.want_compile = true
