@@ -17,7 +17,7 @@ bottom sheet menu that peeks and expands on hover, and recent documents with hov
 
 | File | Role |
 |---|---|
-| `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, dev flags (`--shot`, `--open`, `--compile`, `--menu`, `--templates`, `--ink`, `--en`, `--fresh`, `--hover`) |
+| `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, dev flags (`--shot`, `--open`, `--compile`, `--menu`, `--templates`, `--ink`, `--en`, `--fresh`, `--hover`, `--zoom`, `--pan`) |
 | `state.blood` | `State`, `Msg`, `MenuAction`, pure `app_on` update; document install, diagnostics jump |
 | `views.blood` | pure draw: header, home/recent list, bottom sheet, editor/preview panes, diagnostics, toast |
 | `effects.blood` | fonts, preferences, native dialogs (`ui.desktop`), save/open/export, `compile_now`, `rasterize_now`, thumbnail cache |

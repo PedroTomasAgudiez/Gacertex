@@ -16,6 +16,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let hover_on = false
     let hover_x: f32 = 0.0
     let hover_y: f32 = 0.0
+    let zoom_flag: f32 = 0.0
+    let pan_flag: f32 = 0.0
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
@@ -44,6 +46,12 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             flag_en = true
         } else if a == "--compile" {
             flag_compile = true
+        } else if a == "--zoom" && i + 1u64 < args.len() {
+            zoom_flag = (std.num.parse_f64(args[i + 1u64]) ?? 100.0).to_f32()
+            i += 1u64
+        } else if a == "--pan" && i + 1u64 < args.len() {
+            pan_flag = (std.num.parse_f64(args[i + 1u64]) ?? 0.0).to_f32()
+            i += 1u64
         }
         i += 1u64
     }
@@ -68,6 +76,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
         state.sheet_view = if flag_templates { .Templates } else { .Menu }
         state.reveal = menu_rows(state.sheet_view)
     }
+    if zoom_flag > 0.0 { state.preview.zoom = clamp_zoom(zoom_flag / 100.0) }
+    if pan_flag > 0.0 { state.preview.pan_x = pan_flag }
     if flag_compile && state.screen is .Edit && state.doc.path is .Some(_) {
         state.want_compile = true
     }
@@ -113,6 +123,12 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
         }
         if changed { scene.invalidate() }
         let kind = scene.step_host_with(state, mut sh, app_draw)
+        // Mirror the live viewport width so zoom and pan clamping match the next draw.
+        let vp_w = scene.vp().w
+        if vp_w > 100.0 && vp_w != state.win_w {
+            state.win_w = vp_w
+            clamp_pan(mut state)
+        }
         if !(kind is ui.engine.FrameKind.Idle) {
             let _ = sh.present(mut scene, kind, scene.wants_frame())
         }

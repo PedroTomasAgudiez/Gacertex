@@ -425,7 +425,19 @@ priv fn pager_button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, move
     if enabled { v.on_click(move msg) }
 }
 
+priv fn pan_drag_msg(ev: ui.DragEvent) -> Option<Msg> {
+    let phase = match ev.kind {
+        .Start => PanPhase.Start,
+        .Move => PanPhase.Move,
+        .End => PanPhase.End,
+        .Cancel => PanPhase.Cancel,
+    }
+    .Some(Msg.Pan { phase, dx: ev.dx })
+}
+
 priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let vw = v.vp().w
+    let avail_w = preview_avail_width(vw)
     let pane_st = v.style(ui.Style { bg: .Some(p.bg) })
     v.col("preview_pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: pane_st }) { mut v =>
         v.row("pv_head", ui.Box {
@@ -440,27 +452,54 @@ priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
                 pager_button(mut v, p, "page_next", "→", .PageNext, s.preview.page < s.preview.pages)
                 v.spacer("nav_gap", .Fixed { pt: 18.0 }, .Fixed { pt: 1.0 })
                 pager_button(mut v, p, "zoom_out", "−", .ZoomOut, true)
-                v.text("zoom", "${(s.preview.zoom * 100.0).to_u64()}%", ink_style(mut v, mono(11.0), p.muted))
+                // Clicking the percentage returns to 100 % (fit to pane width).
+                let zst = v.style(ui.Style { font: mono(11.0), color: .Some(p.muted), hover_color: .Some(p.ink), pad: pad_xy(9.0, 5.0) })
+                v.text("zoom", "${(s.preview.zoom * 100.0).to_u64()}%", zst)
+                v.on_click(.ZoomReset)
                 pager_button(mut v, p, "zoom_in", "+", .ZoomIn, true)
             }
         }
         v.rect("pv_line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
         if s.preview.image is .Some(pg) {
+            // 100 % fits the page to the preview pane width; above that the page overflows and pans.
+            let (show_w, show_h) = preview_display_size(pg, s.preview.zoom, vw)
+            let overflow = show_w > avail_w + 0.5
+            let max_pan = std.num.max<f32>(0.0, show_w - avail_w)
+            let pan = std.num.min<f32>(max_pan, std.num.max<f32>(0.0, s.preview.pan_x))
             v.scroll("preview_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(34.0) }) { mut v =>
-                v.col("page_wrap", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                    // 100% zoom fits the page to the preview pane width; smaller zoom shrinks it.
-                    let vw = v.vp().w
-                    let pane_w = (vw - 1.0) * (1.0 / 2.08)
-                    let avail_w = std.num.max<f32>(120.0, pane_w - 68.0)
-                    let nat_w = pg.w.to_f32() / 1.5
-                    let nat_h = pg.h.to_f32() / 1.5
-                    let fit = if nat_w > avail_w { avail_w / nat_w } else { 1.0 }
-                    let show_w = nat_w * fit * s.preview.zoom
-                    let show_h = nat_h * fit * s.preview.zoom
+                v.col("page_wrap", ui.Box { w: .Fill, h: .Hug, align: if overflow { .Start } else { .Center } }) { mut v =>
                     let card_st = v.style(ui.Style { bg: .Some(p.paper), shadow_blur: 22.0, shadow_dy: 8.0, shadow_alpha: 0.16 })
                     v.col("page_card", ui.Box { w: .Hug, h: .Hug, style: card_st }) { mut v =>
                         v.image("page", ui.Size { w: show_w, h: show_h }, pg.id)
                     }
+                    if overflow {
+                        // Negative leading margin slides the wider page left by `pan` points.
+                        v.margin_x(0.0 - pan, 0.0)
+                        v.on_drag(pan_drag_msg)
+                        v.on_input { move e => match e.kind {
+                            .Wheel { dx, dy, .. } => {
+                                let adx = if dx < 0.0 { 0.0 - dx } else { dx }
+                                let ady = if dy < 0.0 { 0.0 - dy } else { dy }
+                                if adx > ady && adx > 0.01 { .Send(Msg.PanBy(dx)) } else { .Pass }
+                            }
+                            _ => .Pass,
+                        } }
+                    }
+                }
+            }
+            if overflow {
+                // Thin position bar showing which horizontal slice of the page is visible.
+                let track_w = std.num.max<f32>(40.0, avail_w)
+                let thumb_w = std.num.max<f32>(24.0, track_w * (avail_w / show_w))
+                let travel = track_w - thumb_w
+                let lead = if max_pan > 0.0 { travel * (pan / max_pan) } else { 0.0 }
+                v.row("pan_bar", ui.Box {
+                    w: .Fill, h: .Fixed { pt: 16.0 }, align: .Center
+                    style: v.style(ui.Style { pad: ui.Insets { left: 34.0, right: 34.0, top: 0.0, bottom: 12.0 } })
+                }) { mut v =>
+                    v.spacer("pan_lead", .Fixed { pt: lead }, .Fixed { pt: 2.0 })
+                    v.rect("pan_thumb", ui.Box { w: .Fixed { pt: thumb_w }, h: .Fixed { pt: 2.0 }, style: v.style(ui.Style { bg: .Some(p.ink) }) })
+                    v.space()
                 }
             }
         } else {

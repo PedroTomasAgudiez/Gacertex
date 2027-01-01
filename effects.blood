@@ -224,8 +224,8 @@ pub fn rasterize_now(mut s: State, mut sh: ui.Window) needs { std.sys.Fs, std.sy
     let pdftoppm = join_path(tex_bin, "pdftoppm.exe")
     if !path_exists(pdftoppm) { return }
     let page = s.preview.page
-    // 144 dpi stays crisp when the page is fitted to the pane (163 dpi on 150% displays).
-    let dpi: u64 = 144u64
+    // 144 dpi when fitted to the pane; more pixels when zoomed in so the page stays crisp.
+    let dpi = preview_raster_dpi(s.preview.zoom)
     let prefix = join_path(s.preview.build_dir, "gacertex-prev")
     let png_path = "${prefix}.png"
     let cmd = std.sys.command(pdftoppm)
@@ -245,7 +245,8 @@ pub fn rasterize_now(mut s: State, mut sh: ui.Window) needs { std.sys.Fs, std.sy
     let img = sh.upload_image(pixels.view_of(), header.w.to_u64(), header.h.to_u64())
     if img.is_none() { return }
     drop_preview_image(mut s)
-    s.preview.image = .Some(PageImage { id: img, w: header.w.to_u64(), h: header.h.to_u64() })
+    s.preview.image = .Some(PageImage { id: img, w: header.w.to_u64(), h: header.h.to_u64(), dpi })
+    s.preview.raster_dpi = dpi
     if s.garbage_image is .Some(old) {
         sh.release_image(old)
         s.garbage_image = .None
