@@ -67,7 +67,7 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 Desde la raíz del repositorio:
 
 ```powershell
-blood test                                   # 41 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 42 pruebas (incluye compilación real con TeX Live)
 blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
@@ -183,7 +183,7 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 From the repository root:
 
 ```powershell
-blood test                                   # 41 tests (includes real TeX Live compilation)
+blood test                                   # 42 tests (includes real TeX Live compilation)
 blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
