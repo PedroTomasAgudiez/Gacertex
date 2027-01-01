@@ -390,6 +390,25 @@ test "theme gallery applies built-in presets and saves, reapplies and deletes a 
     assert s.sheet_view is .Themes
 }
 
+test "stale syntax tokens never slice inside multibyte characters" {
+    let .Some(s) = new_state("") else { assert false; return }
+    // Tokens from the pre-edit text: inserting "^" at the start shifts them by one byte, which
+    // would place an old token end inside the two-byte "ñ" if used for slicing verbatim.
+    install_doc(mut s, .None, "Sin título", r"$x$ ñ")
+    s.syn_tokens = lex_document(r"$x$ ñ")
+    s.syn_rev = s.doc.textdoc.rev()
+    s.editor.selection = ui.doc.Selection { anchor: 0u64, caret: 0u64 }
+    let _ = app_on(mut s, Msg.EditorText("^"), ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == r"^$x$ ñ"
+    assert s.syn_tokens.len() > 0u64
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let _ = app_on(mut s, Msg.EditorText("2"), ui.Cmds.new<Msg>())
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.doc.textdoc.text() == r"^2$x$ ñ"
+}
+
 test "Ctrl+Enter on an unsaved document routes to Compile and requests save" {
     let .Some(s) = new_state("") else { assert false; return }
     let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)

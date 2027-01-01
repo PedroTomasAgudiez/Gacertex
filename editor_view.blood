@@ -59,19 +59,27 @@ pub fn draw_code_editor(s: State, p: Palette, mut v: ui.View<Msg>) {
                 }
                 let bounds: Vec<u64> = [r.start, r.end]
                 if has_sel {
-                    if sel_lo > r.start && sel_lo < r.end { bounds.push(sel_lo) }
-                    if sel_hi > r.start && sel_hi < r.end { bounds.push(sel_hi) }
+                    if sel_lo > r.start && sel_lo < r.end && is_utf8_boundary(text, sel_lo) { bounds.push(sel_lo) }
+                    if sel_hi > r.start && sel_hi < r.end && is_utf8_boundary(text, sel_hi) { bounds.push(sel_hi) }
                 }
-                if caret_byte > r.start && caret_byte < r.end { bounds.push(caret_byte) }
-                // Split at token boundaries so each segment gets its own syntax color.
+                if caret_byte > r.start && caret_byte < r.end && is_utf8_boundary(text, caret_byte) {
+                    bounds.push(caret_byte)
+                }
+                // Split at token boundaries so each segment gets its own syntax color. Tokens can be
+                // one frame stale right after an edit, so only accept boundaries that exist in the
+                // current text and fall on a UTF-8 scalar boundary.
                 let ti = first_token_after(tokens, r.start)
                 let tj = ti
                 while tj < tokens.len() {
                     let tk = tokens[tj]
                     if tk.start >= r.end { break }
                     let knot = tk.start + tk.len
-                    if tk.start > r.start && tk.start < r.end { bounds.push(tk.start) }
-                    if knot > r.start && knot < r.end { bounds.push(knot) }
+                    if tk.start > r.start && tk.start < r.end && is_utf8_boundary(text, tk.start) {
+                        bounds.push(tk.start)
+                    }
+                    if knot > r.start && knot < r.end && is_utf8_boundary(text, knot) {
+                        bounds.push(knot)
+                    }
                     tj += 1u64
                 }
                 bounds.sort()

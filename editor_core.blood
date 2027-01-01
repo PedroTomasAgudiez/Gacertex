@@ -21,6 +21,13 @@ pub fn utf8_len(b: u8) -> u64 {
     if b < 0x80u8 { 1u64 } else if (b & 0xE0u8) == 0xC0u8 { 2u64 } else if (b & 0xF0u8) == 0xE0u8 { 3u64 } else { 4u64 }
 }
 
+/// Whether byte offset `at` is a valid slice boundary in `text` (never inside a UTF-8 scalar).
+pub fn is_utf8_boundary(text: str, at: u64) -> bool {
+    if at > text.len() { return false }
+    if at == 0u64 || at == text.len() { return true }
+    (text.byte(at) & 0xC0u8) != 0x80u8
+}
+
 /// Byte offset of the previous UTF-8 character boundary before `at`.
 pub fn prev_boundary(text: str, at: u64) -> u64 {
     if at == 0u64 { return 0u64 }
