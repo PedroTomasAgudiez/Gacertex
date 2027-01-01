@@ -136,6 +136,73 @@ pub fn palette(kind: ThemeKind) -> Palette {
     }
 }
 
+/// Effective palette for `kind`: the user's custom colors when set, otherwise the built-in one.
+pub fn palette_for(kind: ThemeKind, custom: ThemeCustom) -> Palette {
+    match kind {
+        .Paper => match custom.paper {
+            .Some(c) => palette_from_colors(.Paper, c),
+            .None => palette(.Paper),
+        },
+        .Ink => match custom.ink {
+            .Some(c) => palette_from_colors(.Ink, c),
+            .None => palette(.Ink),
+        },
+    }
+}
+
+/// Average perceptual brightness (0..255) of an sRGB triple.
+@budget(max_heap_allocs: 0)
+priv fn rgb_luma(rgb: u32) -> u32 {
+    let r = (rgb >> 16u32) & 255u32
+    let g = (rgb >> 8u32) & 255u32
+    let b = rgb & 255u32
+    (r * 299u32 + g * 587u32 + b * 114u32) / 1000u32
+}
+
+/// Builds a full palette from the eight freely chosen theme colors. Secondary shades (faint text,
+/// menu hairlines, code ink, syntax colors, shadows) are derived so the result stays cohesive.
+pub fn palette_from_colors(kind: ThemeKind, c: ThemeColors) -> Palette {
+    let bg = hex(c.bg)
+    let paper = hex(c.paper)
+    let ink = hex(c.ink)
+    let muted = hex(c.muted)
+    let hairline = hex(c.hairline)
+    let inv_bg = hex(c.menu_bg)
+    let inv_fg = hex(c.menu_fg)
+    let accent = hex(c.accent)
+    let dark = rgb_luma(c.bg) < 128u32
+    let slip_light = rgb_luma(c.paper) >= 140u32
+    let formula_bg = if slip_light { paper } else { hex(0xf4f2ec) }
+    let formula_ink = if slip_light { ink } else { hex(0x111111) }
+    let formula_muted = if slip_light { muted } else { hex(0x6a6a6a) }
+    let formula_hairline = if slip_light { hairline } else { hex(0xd8d4ca) }
+    Palette {
+        bg
+        paper
+        ink
+        muted
+        faint: ui.Color.mix_srgb(bg, muted, 0.56)
+        hairline
+        strong: ink
+        inverse_bg: inv_bg
+        inverse_fg: inv_fg
+        inverse_muted: ui.Color.mix_srgb(inv_bg, inv_fg, 0.59)
+        inverse_hairline: ui.Color.mix_srgb(inv_bg, inv_fg, 0.15)
+        shadow: ui.Color.from_rgb(0x000000, if dark { 0.55 } else { 0.14 })
+        scrim: ui.Color.from_rgb(0x000000, if dark { 0.35 } else { 0.14 })
+        code_ink: ui.Color.mix_srgb(ink, bg, 0.09)
+        syn_command: ink
+        syn_math: accent
+        syn_comment: muted
+        syn_brace: ui.Color.mix_srgb(muted, bg, 0.08)
+        formula_bg
+        formula_ink
+        formula_muted
+        formula_hairline
+        formula_error: hex(0x9b2c1f)
+    }
+}
+
 /// Soft monochrome background tint behind selected text in the code editor.
 @budget(max_heap_allocs: 0)
 pub fn selection_tint(p: Palette) -> ui.Color {
@@ -235,4 +302,14 @@ test "palettes disagree on background lightness" {
     assert p.ink != i.ink
     assert p.paper != i.paper
     assert p.inverse_bg == p.ink
+}
+
+test "dark custom paper keeps the formula slip light" {
+    let base = ThemeColors.defaults(.Paper)
+    let dark = ThemeColors.with_role(base, .Paper, 0x181818)
+    let p = palette_from_colors(.Paper, dark)
+    assert p.formula_bg == ui.Color.from_rgb(0xf4f2ec, 1.0)
+    assert p.formula_ink == ui.Color.from_rgb(0x111111, 1.0)
+    let light = palette_from_colors(.Paper, base)
+    assert light.formula_bg == ui.Color.from_rgb(0xffffff, 1.0)
 }

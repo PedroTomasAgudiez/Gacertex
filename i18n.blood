@@ -45,6 +45,30 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     Engine
     Theme
     Language
+    Customize
+    CustomizeMeta
+    ThemeColors
+    ThemeColorsDesc
+    ThemeColorsMeta
+    ThemeCustomized
+    ThemeDefault
+    ThemeReset
+    ColorBg
+    ColorBgDesc
+    ColorPaper
+    ColorPaperDesc
+    ColorInk
+    ColorInkDesc
+    ColorMuted
+    ColorMutedDesc
+    ColorHairline
+    ColorHairlineDesc
+    ColorMenuBg
+    ColorMenuBgDesc
+    ColorMenuFg
+    ColorMenuFgDesc
+    ColorAccent
+    ColorAccentDesc
     MenuPosition
     MenuPosBottom
     MenuPosTop
@@ -144,6 +168,30 @@ priv fn es_text(key: Text) -> str {
         .Engine => "Motor"
         .Theme => "Tema"
         .Language => "Idioma"
+        .Customize => "Personalización"
+        .CustomizeMeta => "Tema, menú y colores"
+        .ThemeColors => "Colores del tema"
+        .ThemeColorsDesc => "Elige los colores de la interfaz."
+        .ThemeColorsMeta => "Papel y Tinta"
+        .ThemeCustomized => "Personalizado"
+        .ThemeDefault => "Por defecto"
+        .ThemeReset => "Restablecer tema"
+        .ColorBg => "Fondo"
+        .ColorBgDesc => "Fondo de la ventana, la cabecera y la vista previa."
+        .ColorPaper => "Papel"
+        .ColorPaperDesc => "Superficie del editor y de las tarjetas."
+        .ColorInk => "Tinta"
+        .ColorInkDesc => "Texto principal, botones y bordes."
+        .ColorMuted => "Texto secundario"
+        .ColorMutedDesc => "Etiquetas y textos de apoyo."
+        .ColorHairline => "Líneas"
+        .ColorHairlineDesc => "Separadores y divisores."
+        .ColorMenuBg => "Menú · fondo"
+        .ColorMenuBgDesc => "Fondo de la barra y del menú desplegable."
+        .ColorMenuFg => "Menú · texto"
+        .ColorMenuFgDesc => "Texto y números sobre el menú."
+        .ColorAccent => "Acento"
+        .ColorAccentDesc => "Color de las fórmulas y los símbolos matemáticos."
         .MenuPosition => "Posición del menú"
         .MenuPosBottom => "Abajo"
         .MenuPosTop => "Arriba"
@@ -232,6 +280,30 @@ priv fn en_text(key: Text) -> str {
         .Engine => "Engine"
         .Theme => "Theme"
         .Language => "Language"
+        .Customize => "Customization"
+        .CustomizeMeta => "Theme, menu and colors"
+        .ThemeColors => "Theme colors"
+        .ThemeColorsDesc => "Choose the interface colors."
+        .ThemeColorsMeta => "Paper and Ink"
+        .ThemeCustomized => "Customized"
+        .ThemeDefault => "Default"
+        .ThemeReset => "Reset theme"
+        .ColorBg => "Background"
+        .ColorBgDesc => "Window, header and preview background."
+        .ColorPaper => "Paper"
+        .ColorPaperDesc => "Editor and card surface."
+        .ColorInk => "Ink"
+        .ColorInkDesc => "Main text, buttons and borders."
+        .ColorMuted => "Secondary text"
+        .ColorMutedDesc => "Labels and supporting copy."
+        .ColorHairline => "Hairlines"
+        .ColorHairlineDesc => "Separators and dividers."
+        .ColorMenuBg => "Menu · background"
+        .ColorMenuBgDesc => "Bar and expanded menu background."
+        .ColorMenuFg => "Menu · text"
+        .ColorMenuFgDesc => "Text and numbers on the menu."
+        .ColorAccent => "Accent"
+        .ColorAccentDesc => "Color for formulas and math symbols."
         .MenuPosition => "Menu position"
         .MenuPosBottom => "Bottom"
         .MenuPosTop => "Top"

@@ -1,0 +1,282 @@
+/// Custom theme color model: role selection, hex codec and per-theme persistence helpers.
+namespace gacertex
+
+/// User-facing palette roles that can be chosen freely in the theme customizer.
+@derive(Copy, Eq) pub enum ColorRole { Bg, Paper, Ink, Muted, Hairline, MenuBg, MenuFg, Accent }
+
+pub const COLOR_ROLES: [ColorRole; 8] = [.Bg, .Paper, .Ink, .Muted, .Hairline, .MenuBg, .MenuFg, .Accent]
+pub const COLOR_ROLE_COUNT: u64 = 8u64
+
+/// RGB colors (`0xRRGGBB`) that define a theme; the remaining palette shades are derived.
+@derive(Copy, Eq) pub struct ThemeColors {
+    pub bg: u32
+    pub paper: u32
+    pub ink: u32
+    pub muted: u32
+    pub hairline: u32
+    pub menu_bg: u32
+    pub menu_fg: u32
+    pub accent: u32
+}
+
+/// Optional user palettes per theme mode (`.None` keeps the built-in editorial palette).
+@derive(Eq) pub struct ThemeCustom {
+    pub paper: Option<ThemeColors> = .None
+    pub ink: Option<ThemeColors> = .None
+}
+
+pub fn ThemeCustom.duplicate(c: ThemeCustom) -> ThemeCustom {
+    ThemeCustom { paper: c.paper, ink: c.ink }
+}
+
+pub fn ColorRole.code(role: ColorRole) -> str {
+    match role {
+        .Bg => "bg"
+        .Paper => "paper"
+        .Ink => "ink"
+        .Muted => "muted"
+        .Hairline => "hairline"
+        .MenuBg => "menu_bg"
+        .MenuFg => "menu_fg"
+        .Accent => "accent"
+    }
+}
+
+pub fn ThemeColors.defaults(kind: ThemeKind) -> ThemeColors {
+    match kind {
+        .Paper => ThemeColors {
+            bg: 0xf4f4f4
+            paper: 0xffffff
+            ink: 0x000000
+            muted: 0x767676
+            hairline: 0xe8e8e8
+            menu_bg: 0x000000
+            menu_fg: 0xffffff
+            accent: 0x2f5d8a
+        },
+        .Ink => ThemeColors {
+            bg: 0x0a0a0a
+            paper: 0x111111
+            ink: 0xf4f4f4
+            muted: 0x9a9a9a
+            hairline: 0x262626
+            menu_bg: 0xd0d0d0
+            menu_fg: 0x000000
+            accent: 0x8fb8ea
+        },
+    }
+}
+
+pub fn ThemeColors.role(c: ThemeColors, role: ColorRole) -> u32 {
+    match role {
+        .Bg => c.bg
+        .Paper => c.paper
+        .Ink => c.ink
+        .Muted => c.muted
+        .Hairline => c.hairline
+        .MenuBg => c.menu_bg
+        .MenuFg => c.menu_fg
+        .Accent => c.accent
+    }
+}
+
+pub fn ThemeColors.with_role(c: ThemeColors, role: ColorRole, rgb_in: u32) -> ThemeColors {
+    let rgb = rgb_in & 0x00ffffffu32
+    let out = c
+    match role {
+        .Bg => out.bg = rgb
+        .Paper => out.paper = rgb
+        .Ink => out.ink = rgb
+        .Muted => out.muted = rgb
+        .Hairline => out.hairline = rgb
+        .MenuBg => out.menu_bg = rgb
+        .MenuFg => out.menu_fg = rgb
+        .Accent => out.accent = rgb
+    }
+    out
+}
+
+pub fn ThemeCustom.colors(c: ThemeCustom, kind: ThemeKind) -> ThemeColors {
+    match kind {
+        .Paper => match c.paper {
+            .Some(v) => v,
+            .None => ThemeColors.defaults(.Paper),
+        },
+        .Ink => match c.ink {
+            .Some(v) => v,
+            .None => ThemeColors.defaults(.Ink),
+        },
+    }
+}
+
+pub fn ThemeCustom.is_custom(c: ThemeCustom, kind: ThemeKind) -> bool {
+    match kind {
+        .Paper => c.paper is .Some(_),
+        .Ink => c.ink is .Some(_),
+    }
+}
+
+pub fn ThemeCustom.any(c: ThemeCustom) -> bool {
+    c.paper is .Some(_) || c.ink is .Some(_)
+}
+
+pub fn ThemeCustom.with_colors(c: ThemeCustom, kind: ThemeKind, colors: ThemeColors) -> ThemeCustom {
+    let out = c
+    match kind {
+        .Paper => out.paper = .Some(colors)
+        .Ink => out.ink = .Some(colors)
+    }
+    out
+}
+
+pub fn ThemeCustom.reset(c: ThemeCustom, kind: ThemeKind) -> ThemeCustom {
+    let out = c
+    match kind {
+        .Paper => out.paper = .None
+        .Ink => out.ink = .None
+    }
+    out
+}
+
+priv fn hex_nibble(b: u8) -> Option<u32> {
+    if b >= 48u8 && b <= 57u8 {
+        .Some((b - 48u8).to_u32())
+    } else if b >= 65u8 && b <= 70u8 {
+        .Some((b - 55u8).to_u32())
+    } else if b >= 97u8 && b <= 102u8 {
+        .Some((b - 87u8).to_u32())
+    } else {
+        .None
+    }
+}
+
+/// Formats `0xRRGGBB` as `#RRGGBB` (uppercase).
+pub fn rgb_to_hex(rgb: u32) -> str {
+    let out = "#"
+    let digits = "0123456789ABCDEF"
+    let i: u32 = 0u32
+    while i < 6u32 {
+        let shift = (5u32 - i) * 4u32
+        let d = ((rgb >> shift) & 15u32).to_u64()
+        out.push(digits[d..d + 1u64])
+        i += 1u32
+    }
+    out
+}
+
+/// Parses `#RRGGBB`, `RRGGBB` or the short `#RGB` form (case-insensitive) into `0xRRGGBB`.
+pub fn parse_hex_color(raw: str) -> Option<u32> {
+    let s = raw.trim()
+    let start = if s.starts_with("#") { 1u64 } else { 0u64 }
+    let len = s.len()
+    let count = len - start
+    if count == 6u64 {
+        let rgb: u32 = 0u32
+        let i: u64 = start
+        while i < len {
+            let .Some(d) = hex_nibble(s.byte(i)) else { return .None }
+            rgb = (rgb << 4u32) | d
+            i += 1u64
+        }
+        .Some(rgb)
+    } else if count == 3u64 {
+        let rgb: u32 = 0u32
+        let i: u64 = start
+        while i < len {
+            let .Some(d) = hex_nibble(s.byte(i)) else { return .None }
+            rgb = (rgb << 8u32) | (d << 4u32) | d
+            i += 1u64
+        }
+        .Some(rgb)
+    } else {
+        .None
+    }
+}
+
+/// Compact `key=value` encoding: eight comma-separated `#RRGGBB` colors in `COLOR_ROLES` order.
+pub fn ThemeColors.encode(c: ThemeColors) -> str {
+    let out = ""
+    for role in COLOR_ROLES {
+        if out.len() > 0u64 { out.push(",") }
+        out.push(rgb_to_hex(ThemeColors.role(c, role)))
+    }
+    out
+}
+
+pub fn theme_colors_decode(raw: str) -> Option<ThemeColors> {
+    let vals: Vec<u32> = []
+    for part in raw.split(",") {
+        let .Some(v) = parse_hex_color(part.trim()) else { return .None }
+        vals.push(v)
+    }
+    if vals.len() != COLOR_ROLE_COUNT { return .None }
+    .Some(ThemeColors {
+        bg: vals[0]
+        paper: vals[1]
+        ink: vals[2]
+        muted: vals[3]
+        hairline: vals[4]
+        menu_bg: vals[5]
+        menu_fg: vals[6]
+        accent: vals[7]
+    })
+}
+
+test "hex colors format and parse long and short forms" {
+    assert rgb_to_hex(0x2f5d8a) == "#2F5D8A"
+    assert rgb_to_hex(0x000000) == "#000000"
+    assert rgb_to_hex(0xffffff) == "#FFFFFF"
+    assert parse_hex_color("#2f5d8a") == .Some(0x2f5d8a)
+    assert parse_hex_color("2F5D8A") == .Some(0x2f5d8a)
+    assert parse_hex_color("  #fff ") == .Some(0xffffff)
+    assert parse_hex_color("#abc") == .Some(0xaabbcc)
+    assert parse_hex_color("") is .None
+    assert parse_hex_color("#12") is .None
+    assert parse_hex_color("#12345g") is .None
+    assert parse_hex_color("#1234567") is .None
+}
+
+test "theme colors keep paper and ink defaults and edit roles" {
+    let paper = ThemeColors.defaults(.Paper)
+    let ink = ThemeColors.defaults(.Ink)
+    assert paper.bg == 0xf4f4f4 && paper.menu_bg == 0x000000 && paper.accent == 0x2f5d8a
+    assert ink.bg == 0x0a0a0a && ink.ink == 0xf4f4f4 && ink.menu_bg == 0xd0d0d0
+    let edited = ThemeColors.with_role(paper, .Accent, 0xff8800)
+    assert ThemeColors.role(edited, .Accent) == 0xff8800
+    assert edited.bg == paper.bg && edited.hairline == paper.hairline
+    // Out-of-range high bits are masked out.
+    let masked = ThemeColors.with_role(paper, .Bg, 0xff123456)
+    assert masked.bg == 0x123456
+}
+
+test "custom palettes apply per theme and derive companion colors" {
+    let base = ThemeColors.defaults(.Paper)
+    let dark = ThemeColors.with_role(ThemeColors.with_role(base, .Bg, 0x101820), .Ink, 0xf0ead8)
+    let custom = ThemeCustom.with_colors(ThemeCustom {}, .Paper, dark)
+    assert ThemeCustom.is_custom(custom, .Paper)
+    assert !ThemeCustom.is_custom(custom, .Ink)
+    assert ThemeCustom.colors(custom, .Ink) == ThemeColors.defaults(.Ink)
+    assert ThemeCustom.any(custom)
+    let p = palette_for(.Paper, custom)
+    assert p.bg == ui.Color.from_rgb(0x101820, 1.0)
+    assert p.ink == ui.Color.from_rgb(0xf0ead8, 1.0)
+    assert p.syn_math == ui.Color.from_rgb(base.accent, 1.0)
+    // Defaults when uncustomized keep the original built-in palette.
+    assert palette_for(.Paper, ThemeCustom {}).bg == palette(.Paper).bg
+    assert palette_for(.Paper, ThemeCustom {}).ink == palette(.Paper).ink
+    let reset = ThemeCustom.reset(custom, .Paper)
+    assert !ThemeCustom.any(reset)
+    assert palette_for(.Paper, reset).bg == palette(.Paper).bg
+}
+
+test "theme colors encode and decode round trip" {
+    let c = ThemeColors.with_role(ThemeColors.defaults(.Ink), .Accent, 0x12abef)
+    let text = ThemeColors.encode(c)
+    assert text.split(",").len() == 8u64
+    let again = theme_colors_decode(text) ?? ThemeColors.defaults(.Paper)
+    assert again == c
+    assert theme_colors_decode("") is .None
+    assert theme_colors_decode("#fff") is .None
+    assert theme_colors_decode("#ffffff,#ffffff") is .None
+    assert theme_colors_decode(text.replace(",", ";")) is .None
+}

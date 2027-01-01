@@ -1,9 +1,10 @@
 # GacerTex
 
 Native Windows LaTeX editor written in Blood (`package.blood` + `.blood` files). Editorial UI
-with Inter Tight display type, paper/ink palettes, hairlines, a relocatable menu sheet (bottom,
-top or left sidebar) that peeks and expands on hover/click, and recent documents with hover
-thumbnails.
+with Inter Tight display type, customizable paper/ink palettes, hairlines, a relocatable menu
+sheet (bottom, top or left sidebar) that peeks and expands on hover/click, and recent documents
+with hover thumbnails. All aesthetic options live under the *Personalización* / *Customization*
+sheet (`SheetView.Customize`).
 
 ## Workflow
 
@@ -19,15 +20,15 @@ thumbnails.
 
 | File | Role |
 |---|---|
-| `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, caret scroll reveal, editor scroll mirror, formula render thread slot, dev flags (`--shot`, `--open`, `--compile`, `--outline`, `--formula`, `--complete`, `--menu`, `--templates`, `--positions`, `--menu-pos`, `--ink`, `--en`, `--fresh`, `--hover`, `--zoom`, `--pan`) |
-| `state.blood` | `State`, `Msg`, `MenuAction`, `MenuPos`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), command completion state/acceptance, menu docking/content-size helpers, draggable editor/preview split, custom/built-in template sheet and position-picker state, outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
-| `views.blood` | pure draw: header, home/recent list, relocatable menu sheet/left sidebar + position picker, editor/preview panes + draggable splitter, outline panel, floating formula tab, command completion popup, diagnostics, toast |
+| `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, caret scroll reveal, editor scroll mirror, formula render thread slot, dev flags (`--shot`, `--open`, `--compile`, `--outline`, `--formula`, `--complete`, `--menu`, `--templates`, `--positions`, `--customize`, `--colors`, `--menu-pos`, `--ink`, `--en`, `--fresh`, `--hover`, `--zoom`, `--pan`) |
+| `state.blood` | `State`, `Msg`, `MenuAction`, `MenuPos`, `ThemeEditorState`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), command completion state/acceptance, menu docking/content-size helpers, Customization/ThemeColors sheet flow and theme color editing, draggable editor/preview split, custom/built-in template sheet and position-picker state, outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
+| `views.blood` | pure draw: header, home/recent list, relocatable menu sheet/left sidebar, Personalización sheet, menu position picker, theme color customizer (role list, RGB sliders, hex field, theme tabs), editor/preview panes + draggable splitter, outline panel, floating formula tab, command completion popup, diagnostics, toast |
 | `editor_view.blood` / `editor_core.blood` | custom syntax-highlighted code editor view (rows, gutter, selection, caret, pointer/key input) and pure wrap/caret/offset math over `ui.doc.Document` |
 | `latex_syntax.blood` / `latex_outline.blood` / `latex_math.blood` / `latex_completions.blood` | pure LaTeX lexer (`SynToken`, math/comments/braces/commands), section outline parser, math-span scanner and standalone formula TeX wrapper, command completion catalog/context/filter |
 | `formula_render.blood` | background `latex` + `dvipng` worker thread (`RenderSlot`, `FormulaRenderJob`), PNG upload and cache under `%LOCALAPPDATA%\GacerTex\formula\cache` |
 | `effects.blood` | fonts, preferences, native dialogs (`ui.desktop`), save/open/export, custom template load/save/open-folder (`%APPDATA%\GacerTex\templates`), build on save, `compile_now`, `rasterize_now`, thumbnail cache, SyncTeX `view`/`edit` (`sync_forward_now`, `sync_inverse_now`) |
-| `theme.blood` / `i18n.blood` | paper/ink palettes, type scale, layout constants (sheet height/width, left rail), syntax colors, formula slip colors, face slots; Spanish/English strings |
-| `latex_engine.blood` / `latex_log.blood` / `latex_templates.blood` / `settings.blood` | pure latexmk/SyncTeX args, log parser, bilingual templates, prefs codec |
+| `theme.blood` / `theme_colors.blood` / `i18n.blood` | built-in paper/ink palettes, `palette_for` derived from `ThemeCustom`, type scale, layout constants (sheet height/width, left rail), syntax colors, formula slip colors, face slots; `ThemeColors`/`ColorRole` roles, hex parse/format, per-theme custom palettes and codec; Spanish/English strings |
+| `latex_engine.blood` / `latex_log.blood` / `latex_templates.blood` / `settings.blood` | pure latexmk/SyncTeX args, log parser, bilingual templates, prefs codec (`menu=`, `colors_paper=`, `colors_ink=`, `recent=`) |
 | `assets/fonts/` | bundled Inter Tight + JetBrains Mono (SIL OFL, licenses alongside) |
 | `assets/gacertex.ico` / `assets/gacertex.png` / `assets/social-preview.png` | multi-size Windows app icon, 512 px README header PNG and 1280x640 GitHub social-preview card (blackboard-bold `\mathbb{G}` on a paper tile), embedded through `package.blood` `windows` metadata |
 
@@ -40,3 +41,6 @@ thumbnails.
 - Use the owner packages (`ui`, `ui.tokens`, `ui.doc`, `ui.authority`, `ui.desktop`, `image`, `motion`)
   instead of duplicating helpers.
 - UI strings go through `i18n.blood`; colors and type sizes through `theme.blood`.
+- New aesthetic customization options belong under the *Personalización* sheet
+  (`SheetView.Customize`), persist in `settings.blood`, and use `theme.blood` / `theme_colors.blood`
+  instead of hardcoded colors.

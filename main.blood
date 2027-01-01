@@ -12,6 +12,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let flag_menu_pos = ""
     let flag_templates = false
     let flag_positions = false
+    let flag_customize = false
+    let flag_colors = false
     let flag_ink = false
     let flag_en = false
     let flag_compile = false
@@ -51,6 +53,12 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
         } else if a == "--positions" {
             flag_menu = true
             flag_positions = true
+        } else if a == "--customize" {
+            flag_menu = true
+            flag_customize = true
+        } else if a == "--colors" {
+            flag_menu = true
+            flag_colors = true
         } else if a == "--ink" {
             flag_ink = true
         } else if a == "--en" {
@@ -91,7 +99,18 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let _ = run_effects(mut state, mut sh, std.time.wall_ns().to_u64())
     if flag_menu {
         state.sheet_open = true
-        state.sheet_view = if flag_positions { .MenuPos } else if flag_templates { .Templates } else { .Menu }
+        if flag_colors {
+            open_theme_editor(mut state)
+            state.sheet_view = .ThemeColors
+        } else if flag_positions {
+            state.sheet_view = .MenuPos
+        } else if flag_templates {
+            state.sheet_view = .Templates
+        } else if flag_customize {
+            state.sheet_view = .Customize
+        } else {
+            state.sheet_view = .Menu
+        }
         state.reveal = menu_rows(state)
     }
     if zoom_flag > 0.0 { state.preview.zoom = clamp_zoom(zoom_flag / 100.0) }

@@ -8,6 +8,7 @@ pub struct Prefs {
     pub theme: ThemeKind = ThemeKind.Paper
     pub engine: Engine = Engine.LatexmkPdf
     pub menu_pos: MenuPos = MenuPos.Bottom
+    pub theme_custom: ThemeCustom = ThemeCustom {}
     pub recent: Vec<str> = []
 }
 
@@ -20,6 +21,12 @@ pub fn prefs_encode(p: Prefs) -> str {
     out.push("theme=${p.theme.code()}\n")
     out.push("engine=${p.engine.code()}\n")
     out.push("menu=${MenuPos.code(p.menu_pos)}\n")
+    if p.theme_custom.paper is .Some(c) {
+        out.push("colors_paper=${ThemeColors.encode(c)}\n")
+    }
+    if p.theme_custom.ink is .Some(c) {
+        out.push("colors_ink=${ThemeColors.encode(c)}\n")
+    }
     for path in p.recent {
         out.push("recent=$path\n")
     }
@@ -43,6 +50,14 @@ pub fn prefs_decode(text: str) -> Prefs {
             p.engine = Engine.from_code(value)
         } else if key == "menu" {
             p.menu_pos = MenuPos.from_code(value)
+        } else if key == "colors_paper" {
+            if theme_colors_decode(value) is .Some(c) {
+                p.theme_custom = ThemeCustom.with_colors(p.theme_custom, ThemeKind.Paper, c)
+            }
+        } else if key == "colors_ink" {
+            if theme_colors_decode(value) is .Some(c) {
+                p.theme_custom = ThemeCustom.with_colors(p.theme_custom, ThemeKind.Ink, c)
+            }
         } else if key == "recent" && value.len() > 0u64 {
             recents.push(value.clone())
         }
@@ -112,6 +127,8 @@ pub fn templates_dir() -> Option<str> needs { std.sys.Env } {
 test "prefs round trip keeps order and language" {
     let p = Prefs { lang: .En, theme: .Ink, engine: .LatexmkLualatex }
     p.menu_pos = .Left
+    let paper_colors = ThemeColors.with_role(ThemeColors.defaults(.Paper), .Accent, 0xcc3366)
+    p.theme_custom = ThemeCustom.with_colors(p.theme_custom, .Paper, paper_colors)
     prefs_add_recent(mut p, "C:\\docs\\uno.tex")
     prefs_add_recent(mut p, "C:\\docs\\dos.tex")
     prefs_add_recent(mut p, "c:\\DOCS\\UNO.TEX")
@@ -122,6 +139,9 @@ test "prefs round trip keeps order and language" {
     assert again.theme == ThemeKind.Ink
     assert again.engine == Engine.LatexmkLualatex
     assert again.menu_pos is .Left
+    assert again.theme_custom.is_custom(.Paper)
+    assert !again.theme_custom.is_custom(.Ink)
+    assert ThemeCustom.colors(again.theme_custom, .Paper).accent == 0xcc3366
     assert again.recent.len() == 2u64
     assert again.recent[0] == "c:\\DOCS\\UNO.TEX"
     assert again.recent[1] == "C:\\docs\\dos.tex"
@@ -155,9 +175,19 @@ test "empty prefs fall back to Spanish paper and latexmk pdf" {
     assert p.theme == ThemeKind.Paper
     assert p.engine == Engine.LatexmkPdf
     assert p.menu_pos is .Bottom
+    assert !p.theme_custom.any()
     assert p.recent.len() == 0u64
     assert prefs_decode("menu=top\n").menu_pos is .Top
     assert prefs_decode("menu=left\n").menu_pos is .Left
     assert prefs_decode("menu=bottom\n").menu_pos is .Bottom
     assert prefs_decode("menu=junk\n").menu_pos is .Bottom
+    // Invalid custom color rows are ignored without breaking the other preferences.
+    let bad = prefs_decode("colors_paper=#fff\ncolors_ink=#112233\n")
+    assert !bad.theme_custom.any()
+    let good = prefs_encode(Prefs { theme_custom: ThemeCustom.with_colors(ThemeCustom {}, .Ink, ThemeColors.defaults(.Ink)) })
+    assert good.contains("colors_ink=")
+    assert !good.contains("colors_paper=")
+    let back = prefs_decode("colors_paper=#fff,#fff,#fff,#fff,#fff,#fff,#fff,#fff\ncolors_ink=nope\nlang=en\n")
+    assert back.theme_custom.is_custom(.Paper) && !back.theme_custom.is_custom(.Ink)
+    assert back.lang == Lang.En
 }

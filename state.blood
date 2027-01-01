@@ -2,7 +2,7 @@
 namespace gacertex
 
 @derive(Copy, Eq) pub enum Screen { Home, Edit }
-@derive(Copy, Eq) pub enum SheetView { Menu, Templates, MenuPos }
+@derive(Copy, Eq) pub enum SheetView { Menu, Templates, Customize, MenuPos, ThemeColors }
 @derive(Copy, Eq) pub enum MenuPos { Bottom, Top, Left }
 @derive(Copy, Eq) pub enum CompileStatus { Never, Running, Ok, Failed }
 
@@ -34,6 +34,8 @@ pub fn MenuPos.from_code(code: str) -> MenuPos {
     CycleEngine
     ToggleTheme
     ToggleLang
+    Customize
+    ThemeColors
     MenuPosition
     SetMenuPos(MenuPos)
     Close
@@ -109,6 +111,13 @@ pub struct CompletionState {
     pub suppress_start: u64 = 18446744073709551615u64
 }
 
+/// Theme color customizer: theme tab being edited, selected color role and hex field text.
+pub struct ThemeEditorState {
+    pub theme: ThemeKind = .Paper
+    pub role: ColorRole = .Bg
+    pub hex: str = "#F4F4F4"
+}
+
 @derive(Copy, Eq) pub enum FormulaStatus { Hidden, Pending, Ok, Failed }
 
 /// Live formula preview state: the math span under the caret, debounce timing, rendered bitmap
@@ -160,6 +169,11 @@ pub enum Msg {
     ToggleTheme
     ToggleLang
     CycleEngine
+    ThemeTab(ThemeKind)
+    ThemeRole(ColorRole)
+    ThemeHex(str)
+    ThemeChannel { channel: u8, value: u8, commit: bool }
+    ThemeReset
     ToastExpire(u64)
     // Code editor
     EditorDown { offset: u64 }
@@ -188,6 +202,9 @@ pub struct State {
     pub theme: ThemeKind = .Paper
     /// Theme currently applied to the native window (kept in sync by `run_effects`).
     pub applied_theme: ThemeKind = .Paper
+    /// User-chosen color palettes for Paper and Ink (`.None` keeps the built-in palette).
+    pub theme_custom: ThemeCustom = ThemeCustom {}
+    pub theme_edit: ThemeEditorState = ThemeEditorState {}
     pub engine: Engine = .LatexmkPdf
     pub recent: Vec<str> = []
     pub doc: Doc
@@ -283,7 +300,9 @@ pub fn editor_scroll_id() -> ui.Id {
 }
 
 /// Rows shown in the main menu sheet.
-pub const MENU_ROWS: u64 = 10u64;
+pub const MENU_ROWS: u64 = 9u64;
+/// Rows in the Personalización sheet: Back, Theme, Menu position and Theme colors.
+pub const CUSTOMIZE_ROWS: u64 = 4u64;
 
 /// Rows shown in the Templates sheet: Back, three built-ins, custom templates, Save and Folder.
 pub fn template_sheet_rows(s: State) -> u64 {
@@ -294,7 +313,9 @@ pub fn menu_rows(s: State) -> u64 {
     match s.sheet_view {
         .Menu => MENU_ROWS,
         .Templates => template_sheet_rows(s),
+        .Customize => CUSTOMIZE_ROWS,
         .MenuPos => 4u64,
+        .ThemeColors => 0u64,
     }
 }
 
@@ -1166,10 +1187,22 @@ fn schedule_sheet_reveal(s: State, view: SheetView, mut cmds: ui.Cmds<Msg>) {
     let n = match view {
         .Menu => MENU_ROWS,
         .Templates => template_sheet_rows(s),
+        .Customize => CUSTOMIZE_ROWS,
         .MenuPos => 4u64,
+        .ThemeColors => 0u64,
     }
     for i in 0..n {
         cmds.after(std.time.millis((45u64 * i).to_i64()), .RevealStep(i))
+    }
+}
+
+fn sheet_back_view(view: SheetView) -> SheetView {
+    match view {
+        .Menu => .Menu,
+        .Templates => .Menu,
+        .Customize => .Menu,
+        .MenuPos => .Customize,
+        .ThemeColors => .Customize,
     }
 }
 
@@ -1178,6 +1211,25 @@ fn schedule_home_reveal(s: State, mut cmds: ui.Cmds<Msg>) {
     for i in 0..n {
         cmds.after(std.time.millis((55u64 * i).to_i64()), .HomeReveal(i))
     }
+}
+
+/// Prepares the theme color editor for the active theme and selects the background role.
+pub fn open_theme_editor(mut s: State) {
+    s.theme_edit.theme = s.theme
+    s.theme_edit.role = .Bg
+    let colors = ThemeCustom.colors(s.theme_custom, s.theme)
+    s.theme_edit.hex = rgb_to_hex(ThemeColors.role(colors, .Bg))
+}
+
+fn sync_theme_hex(mut s: State) {
+    let colors = ThemeCustom.colors(s.theme_custom, s.theme_edit.theme)
+    s.theme_edit.hex = rgb_to_hex(ThemeColors.role(colors, s.theme_edit.role))
+}
+
+fn apply_theme_edit_rgb(mut s: State, rgb: u32) {
+    let colors = ThemeCustom.colors(s.theme_custom, s.theme_edit.theme)
+    let updated = ThemeColors.with_role(colors, s.theme_edit.role, rgb)
+    s.theme_custom = ThemeCustom.with_colors(s.theme_custom, s.theme_edit.theme, updated)
 }
 
 // ---------------------------------------------------------------------------
@@ -1195,6 +1247,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
         }
         .MenuToggle => {
             if s.sheet_open {
+                if s.sheet_view is .ThemeColors { s.want_prefs_save = true }
                 s.sheet_open = false
                 s.sheet_view = .Menu
             } else {
@@ -1204,25 +1257,34 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
             }
         }
         .MenuClose => {
+            if s.sheet_open && s.sheet_view is .ThemeColors { s.want_prefs_save = true }
             s.sheet_open = false
             s.sheet_view = .Menu
         }
         .Menu(action) => {
             match action {
                 .Close => {
+                    if s.sheet_view is .ThemeColors { s.want_prefs_save = true }
                     s.sheet_open = false
                     s.sheet_view = .Menu
                 }
                 .Back => {
-                    s.sheet_view = .Menu
+                    if s.sheet_view is .ThemeColors { s.want_prefs_save = true }
+                    let target = sheet_back_view(s.sheet_view)
+                    s.sheet_view = target
                     s.reveal = 0u64
-                    schedule_sheet_reveal(s, SheetView.Menu, mut cmds)
+                    schedule_sheet_reveal(s, target, mut cmds)
                 }
                 .Templates => {
                     s.sheet_view = .Templates
                     s.reveal = 0u64
                     s.want_templates_refresh = true
                     schedule_sheet_reveal(s, SheetView.Templates, mut cmds)
+                }
+                .Customize => {
+                    s.sheet_view = .Customize
+                    s.reveal = 0u64
+                    schedule_sheet_reveal(s, SheetView.Customize, mut cmds)
                 }
                 .MenuPosition => {
                     s.sheet_view = .MenuPos
@@ -1232,9 +1294,14 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
                 .SetMenuPos(pos) => {
                     s.menu_pos = pos
                     s.want_prefs_save = true
-                    s.sheet_view = .Menu
+                    s.sheet_view = .Customize
                     s.reveal = 0u64
-                    schedule_sheet_reveal(s, SheetView.Menu, mut cmds)
+                    schedule_sheet_reveal(s, SheetView.Customize, mut cmds)
+                }
+                .ThemeColors => {
+                    open_theme_editor(mut s)
+                    s.sheet_view = .ThemeColors
+                    s.reveal = 0u64
                 }
                 .Template(kind) => {
                     s.sheet_open = false
@@ -1388,6 +1455,44 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
         }
         .CycleEngine => {
             s.engine = s.engine.next()
+            s.want_prefs_save = true
+        }
+        .ThemeTab(kind) => {
+            s.theme_edit.theme = kind
+            s.theme = kind
+            s.want_prefs_save = true
+            sync_theme_hex(mut s)
+        }
+        .ThemeRole(role) => {
+            s.theme_edit.role = role
+            sync_theme_hex(mut s)
+        }
+        .ThemeHex(text) => {
+            s.theme_edit.hex = text.clone()
+            if parse_hex_color(text) is .Some(rgb) {
+                apply_theme_edit_rgb(mut s, rgb)
+                s.want_prefs_save = true
+            }
+        }
+        .ThemeChannel { channel, value, commit } => {
+            let colors = ThemeCustom.colors(s.theme_custom, s.theme_edit.theme)
+            let rgb = ThemeColors.role(colors, s.theme_edit.role)
+            let v = value.to_u32()
+            let next = if channel == 0u8 {
+                (rgb & 0x00ffffu32) | (v << 16u32)
+            } else if channel == 1u8 {
+                (rgb & 0xff00ffu32) | (v << 8u32)
+            } else {
+                (rgb & 0xffff00u32) | v
+            }
+            apply_theme_edit_rgb(mut s, next)
+            s.theme_edit.hex = rgb_to_hex(next)
+            if commit { s.want_prefs_save = true }
+        }
+        .ThemeReset => {
+            s.theme_custom = ThemeCustom.reset(s.theme_custom, s.theme_edit.theme)
+            let defs = ThemeColors.defaults(s.theme_edit.theme)
+            s.theme_edit.hex = rgb_to_hex(ThemeColors.role(defs, s.theme_edit.role))
             s.want_prefs_save = true
         }
         .ToastExpire(seq) => {
@@ -1624,25 +1729,34 @@ test "new state starts on home and counts template sheet rows" {
     assert s.screen == .Home
     assert s.doc.dirty == false
     s.sheet_view = .Menu
-    assert menu_rows(s) == 10u64
+    assert menu_rows(s) == 9u64
     s.sheet_view = .Templates
     assert menu_rows(s) == 6u64
     s.custom_templates.push(CustomTemplate { title: "Mía", file_name: "mia.tex", content: "hola" })
     assert menu_rows(s) == 7u64
     assert template_sheet_rows(s) == 7u64
+    s.sheet_view = .Customize
+    assert menu_rows(s) == 4u64
     s.sheet_view = .MenuPos
     assert menu_rows(s) == 4u64
+    s.sheet_view = .ThemeColors
+    assert menu_rows(s) == 0u64
 }
 
-test "menu position changes through the sheet and marks preferences dirty" {
+test "customization submenu groups theme and menu placement and navigates back" {
     let .Some(s) = new_state("") else { assert false; return }
     let _ = app_on(mut s, Msg.MenuToggle, ui.Cmds.new<Msg>())
+    assert s.sheet_open && s.sheet_view is .Menu
+    let _ = app_on(mut s, Msg.Menu(.Customize), ui.Cmds.new<Msg>())
+    assert s.sheet_open && s.sheet_view is .Customize
     let _ = app_on(mut s, Msg.Menu(.MenuPosition), ui.Cmds.new<Msg>())
     assert s.sheet_open && s.sheet_view is .MenuPos
+    let _ = app_on(mut s, Msg.Menu(.Back), ui.Cmds.new<Msg>())
+    assert s.sheet_open && s.sheet_view is .Customize
     let _ = app_on(mut s, Msg.Menu(.SetMenuPos(.Left)), ui.Cmds.new<Msg>())
     assert s.menu_pos is .Left
     assert s.want_prefs_save
-    assert s.sheet_open && s.sheet_view is .Menu
+    assert s.sheet_open && s.sheet_view is .Customize
     assert content_width(s, 1180.0) == 1180.0 - SHEET_RAIL
     let _ = app_on(mut s, Msg.Menu(.SetMenuPos(.Top)), ui.Cmds.new<Msg>())
     assert s.menu_pos is .Top
@@ -1651,6 +1765,60 @@ test "menu position changes through the sheet and marks preferences dirty" {
     let _ = app_on(mut s, Msg.Menu(.SetMenuPos(.Bottom)), ui.Cmds.new<Msg>())
     assert s.menu_pos is .Bottom && menu_bottom_gap(s) == SHEET_PEEK
     assert content_height(s, 760.0) == 760.0
+    let _ = app_on(mut s, Msg.Menu(.Back), ui.Cmds.new<Msg>())
+    assert s.sheet_open && s.sheet_view is .Menu
+    let _ = app_on(mut s, Msg.MenuClose, ui.Cmds.new<Msg>())
+    assert !s.sheet_open
+}
+
+test "theme color customizer edits roles, validates hex, switches tabs and resets" {
+    let .Some(s) = new_state("") else { assert false; return }
+    let _ = app_on(mut s, Msg.MenuToggle, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.Menu(.ThemeColors), ui.Cmds.new<Msg>())
+    assert s.sheet_open && s.sheet_view is .ThemeColors
+    assert s.theme_edit.theme is .Paper && s.theme_edit.role is .Bg
+    assert s.theme_edit.hex == "#F4F4F4"
+    // Choosing a role loads its current color into the hex field.
+    let _ = app_on(mut s, Msg.ThemeRole(.Accent), ui.Cmds.new<Msg>())
+    assert s.theme_edit.role is .Accent && s.theme_edit.hex == "#2F5D8A"
+    let _ = app_on(mut s, Msg.ThemeHex("#CC3366"), ui.Cmds.new<Msg>())
+    assert s.want_prefs_save
+    let p = palette_for(s.theme, s.theme_custom)
+    assert p.syn_math == ui.Color.from_rgb(0xcc3366, 1.0)
+    // Invalid partial hex text stays in the field without changing the palette.
+    s.want_prefs_save = false
+    let _ = app_on(mut s, Msg.ThemeHex("#12"), ui.Cmds.new<Msg>())
+    assert s.theme_edit.hex == "#12"
+    assert !s.want_prefs_save
+    assert palette_for(s.theme, s.theme_custom).syn_math == ui.Color.from_rgb(0xcc3366, 1.0)
+    // RGB channel edits update the role; only commit marks preferences dirty.
+    let _ = app_on(mut s, Msg.ThemeChannel { channel: 0u8, value: 0x10u8, commit: false }, ui.Cmds.new<Msg>())
+    assert s.theme_edit.hex == "#103366"
+    assert !s.want_prefs_save
+    assert palette_for(s.theme, s.theme_custom).syn_math == ui.Color.from_rgb(0x103366, 1.0)
+    let _ = app_on(mut s, Msg.ThemeChannel { channel: 1u8, value: 0xffu8, commit: true }, ui.Cmds.new<Msg>())
+    assert s.theme_edit.hex == "#10FF66" && s.want_prefs_save
+    // Switching tabs previews the other theme palette with its own saved colors.
+    let _ = app_on(mut s, Msg.ThemeTab(.Ink), ui.Cmds.new<Msg>())
+    assert s.theme is .Ink && s.theme_edit.theme is .Ink
+    assert s.theme_edit.hex == "#8FB8EA"
+    assert !s.theme_custom.is_custom(.Ink)
+    let _ = app_on(mut s, Msg.ThemeRole(.Bg), ui.Cmds.new<Msg>())
+    assert s.theme_edit.hex == "#0A0A0A"
+    let _ = app_on(mut s, Msg.ThemeHex("112233"), ui.Cmds.new<Msg>())
+    assert s.theme_custom.is_custom(.Ink)
+    assert palette_for(.Ink, s.theme_custom).bg == ui.Color.from_rgb(0x112233, 1.0)
+    // Resetting only clears the active tab's custom palette.
+    let _ = app_on(mut s, Msg.ThemeReset, ui.Cmds.new<Msg>())
+    assert !s.theme_custom.is_custom(.Ink)
+    assert s.theme_custom.is_custom(.Paper)
+    assert s.theme_edit.hex == "#0A0A0A"
+    assert palette_for(.Ink, s.theme_custom).bg == palette(.Ink).bg
+    assert palette_for(.Ink, s.theme_custom).syn_math == palette(.Ink).syn_math
+    let _ = app_on(mut s, Msg.Menu(.Back), ui.Cmds.new<Msg>())
+    assert s.sheet_view is .Customize && s.sheet_open
+    let _ = app_on(mut s, Msg.Menu(.Back), ui.Cmds.new<Msg>())
+    assert s.sheet_view is .Menu && s.sheet_open
 }
 
 test "custom templates open as new documents and template actions queue effects" {

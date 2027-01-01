@@ -84,7 +84,17 @@ test "menu position picker docks the sheet left, top and back to bottom" {
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
         step_i += 1u64
     }
-    w.input_with(mut s, .Activate { id: rows.index(9u64) }, app_draw, app_on)
+    // Main menu row 9 opens Personalización; row 3 inside it opens Menu position.
+    w.input_with(mut s, .Activate { id: rows.index(8u64) }, app_draw, app_on)
+    assert s.sheet_view is .Customize
+    s.reveal = CUSTOMIZE_ROWS
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 300000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(2u64) }, app_draw, app_on)
     assert s.sheet_view is .MenuPos
     s.reveal = 4u64
     step_i = 0u64
@@ -94,11 +104,12 @@ test "menu position picker docks the sheet left, top and back to bottom" {
         step_i += 1u64
     }
     w.input_with(mut s, .Activate { id: rows.index(3u64) }, app_draw, app_on)
-    assert s.menu_pos is .Left && s.sheet_view is .Menu && s.want_prefs_save
+    assert s.menu_pos is .Left && s.sheet_view is .Customize && s.want_prefs_save
     assert s.sheet_open
-    s.reveal = MENU_ROWS
+    s.reveal = CUSTOMIZE_ROWS
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
-    while step_i < 36u64 {
+    step_i = 0u64
+    while step_i < 24u64 {
         w.input_with(mut s, .Tick { now_ns: 1000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
         step_i += 1u64
@@ -131,7 +142,16 @@ test "menu position picker docks the sheet left, top and back to bottom" {
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
         step_i += 1u64
     }
-    w.input_with(mut s, .Activate { id: rows.index(9u64) }, app_draw, app_on)
+    w.input_with(mut s, .Activate { id: rows.index(8u64) }, app_draw, app_on)
+    assert s.sheet_view is .Customize
+    s.reveal = CUSTOMIZE_ROWS
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 4200000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(2u64) }, app_draw, app_on)
     assert s.sheet_view is .MenuPos
     s.reveal = 4u64
     step_i = 0u64
@@ -141,8 +161,8 @@ test "menu position picker docks the sheet left, top and back to bottom" {
         step_i += 1u64
     }
     w.input_with(mut s, .Activate { id: rows.index(2u64) }, app_draw, app_on)
-    assert s.menu_pos is .Top && s.sheet_view is .Menu && s.sheet_open
-    s.reveal = MENU_ROWS
+    assert s.menu_pos is .Top && s.sheet_view is .Customize && s.sheet_open
+    s.reveal = CUSTOMIZE_ROWS
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     step_i = 0u64
     while step_i < 24u64 {
@@ -177,7 +197,16 @@ test "menu position picker docks the sheet left, top and back to bottom" {
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
         step_i += 1u64
     }
-    w.input_with(mut s, .Activate { id: rows.index(9u64) }, app_draw, app_on)
+    w.input_with(mut s, .Activate { id: rows.index(8u64) }, app_draw, app_on)
+    assert s.sheet_view is .Customize
+    s.reveal = CUSTOMIZE_ROWS
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 8200000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(2u64) }, app_draw, app_on)
     assert s.sheet_view is .MenuPos
     s.reveal = 4u64
     step_i = 0u64
@@ -187,8 +216,8 @@ test "menu position picker docks the sheet left, top and back to bottom" {
         step_i += 1u64
     }
     w.input_with(mut s, .Activate { id: rows.index(1u64) }, app_draw, app_on)
-    assert s.menu_pos is .Bottom && s.sheet_view is .Menu && s.sheet_open
-    s.reveal = MENU_ROWS
+    assert s.menu_pos is .Bottom && s.sheet_view is .Customize && s.sheet_open
+    s.reveal = CUSTOMIZE_ROWS
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     step_i = 0u64
     while step_i < 24u64 {
@@ -198,6 +227,92 @@ test "menu position picker docks the sheet left, top and back to bottom" {
     }
     let bottom = w.rect_of(sheet_id) ?? ui.Rect.zero()
     assert bottom.y > 200.0 && bottom.h > 480.0 && bottom.h < 540.0 && bottom.w > 1170.0
+}
+
+test "theme color customizer opens from Personalización and edits via view controls" {
+    let .Some(s) = new_state("") else { assert false; return }
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let sheet_id = ui.key("root").child("sheet_anchor").child("sheet")
+    let peek = sheet_id.child("peek")
+    let rows = sheet_id.child("open").child("sheet_scroll").child("sheet_rows")
+    w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
+    s.reveal = MENU_ROWS
+    let step_i: u64 = 0
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 100000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(8u64) }, app_draw, app_on)
+    assert s.sheet_view is .Customize
+    s.reveal = CUSTOMIZE_ROWS
+    let step_j: u64 = 0
+    while step_j < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 700000000u64 + step_j * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_j += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(3u64) }, app_draw, app_on)
+    assert s.sheet_view is .ThemeColors && s.sheet_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let cust = rows.child("theme_customizer")
+    let main = cust.child("theme_main")
+    let roles = main.child("roles_col").child("color_roles")
+    let editor = main.child("editor_col").child("color_editor")
+    let er = w.rect_of(editor) ?? ui.Rect.zero()
+    assert er.w > 100.0
+    let sw = w.rect_of(editor.child("swatch_row").child("big_swatch")) ?? ui.Rect.zero()
+    assert sw.w > 80.0 && sw.h > 30.0
+    let hex = editor.child("swatch_row").child("hex_col").child("hex_input")
+    let hr = w.rect_of(hex) ?? ui.Rect.zero()
+    assert hr.w > 100.0 && hr.h > 20.0
+    // Select Acento from the role list.
+    w.input_with(mut s, .Activate { id: roles.index(7u64) }, app_draw, app_on)
+    assert s.theme_edit.role is .Accent
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    // Type a custom hex color into the field.
+    w.input_with(mut s, .Focus { id: hex }, app_draw, app_on)
+    w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'a' }, mods: ui.Mods { cmd: true } }, app_draw, app_on)
+    for ch in [35u32, 49u32, 49u32, 50u32, 50u32, 51u32, 51u32] {
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch }, mods: ui.Mods {} }, app_draw, app_on)
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert ThemeCustom.colors(s.theme_custom, .Paper).accent == 0x112233
+    // Drag the red channel slider to about 75 %.
+    let slider = editor.child("channels").child("r").child("slider")
+    let sr = w.rect_of(slider) ?? ui.Rect.zero()
+    assert sr.w > 150.0
+    let sy = sr.y + sr.h * 0.5
+    w.input_with(mut s, .Down { x: sr.x + sr.w * 0.5, y: sy }, app_draw, app_on)
+    w.input_with(mut s, .Move { x: sr.x + sr.w * 0.75, y: sy }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: sr.x + sr.w * 0.75, y: sy }, app_draw, app_on)
+    assert s.want_prefs_save
+    let edited = ThemeCustom.colors(s.theme_custom, .Paper)
+    assert edited.accent != 0x2f5d8a
+    let red = (edited.accent >> 16u32) & 255u32
+    assert red > 170u32 && red < 210u32
+    // Switch to the Ink tab from the view; it changes the active theme.
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let tab_ink = cust.child("theme_top").child("tab_ink")
+    w.input_with(mut s, .Activate { id: tab_ink }, app_draw, app_on)
+    assert s.theme is .Ink && s.theme_edit.theme is .Ink
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    // Edit Ink accent via a hex message, then reset it from the view chip.
+    let _ = app_on(mut s, Msg.ThemeHex("1188FF"), ui.Cmds.new<Msg>())
+    assert ThemeCustom.is_custom(s.theme_custom, .Ink)
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let reset = cust.child("theme_top").child("reset")
+    w.input_with(mut s, .Activate { id: reset }, app_draw, app_on)
+    assert !ThemeCustom.is_custom(s.theme_custom, .Ink)
+    assert ThemeCustom.is_custom(s.theme_custom, .Paper)
+    // The Back chip returns to Personalización.
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let back = cust.child("theme_top").child("back")
+    w.input_with(mut s, .Activate { id: back }, app_draw, app_on)
+    assert s.sheet_view is .Customize && s.sheet_open
 }
 
 test "Ctrl+Enter on an unsaved document routes to Compile and requests save" {

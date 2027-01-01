@@ -20,10 +20,11 @@
 ## Español
 
 GacerTex es un editor de LaTeX para Windows con una interfaz editorial: tipografía Inter Tight
-muy ajustada, paleta de papel y tinta, líneas de 1 px, una hoja de menú negra que asoma y se
-despliega al pasar el ratón (y que puedes anclar abajo, arriba o como panel lateral izquierdo), y
-una lista de documentos recientes con miniaturas al hover. Todo el programa está escrito en Blood
-y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Electron ni webview.
+muy ajustada, paleta de papel y tinta (totalmente personalizable), líneas de 1 px, una hoja de menú
+que asoma y se despliega al pasar el ratón (y que puedes anclar abajo, arriba o como panel lateral
+izquierdo), y una lista de documentos recientes con miniaturas al hover. Todo el programa
+está escrito en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Electron ni
+webview.
 
 ### Funciones
 
@@ -71,18 +72,25 @@ y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Electron ni we
   como plantilla personalizada; tus archivos `.tex` se guardan en
   `%APPDATA%\GacerTex\templates` y aparecen en la misma hoja de plantillas para crear documentos
   nuevos con un clic. *Abrir carpeta de plantillas* abre esa carpeta en el Explorador.
-- **Posición del menú a elección**: en *Menú → Posición del menú* puedes anclarlo **abajo** (por
-  defecto), **arriba** o como **panel lateral izquierdo**. La barra asoma en ese borde, se despliega
-  al hacer clic y el menú abierto se adapta a cada orientación; la elección se guarda entre
-  sesiones.
-- **Dos temas**: *Papel* (claro) y *Tinta* (oscuro). La barra del menú usa el contraste
-  invertido de cada tema (negra en Papel, gris clara en Tinta) y el menú desplegado siempre usa la
-  hoja oscura editorial. Se cambian desde la cabecera o desde el menú y se recuerdan entre sesiones.
+- **Personalización**: todas las opciones estéticas se reúnen en *Menú → Personalización*:
+  - **Tema**: alterna entre *Papel* (claro) y *Tinta* (oscuro). La barra y el menú desplegado usan
+    el contraste invertido del tema activo (negro en Papel, gris claro en Tinta). También se cambia
+    desde la cabecera de la portada y se recuerda entre sesiones.
+  - **Posición del menú**: ancla el menú **abajo** (por defecto), **arriba** o como **panel lateral
+    izquierdo**. La barra asoma en ese borde, se despliega al hacer clic y el menú abierto se adapta
+    a cada orientación.
+  - **Colores del tema**: personalizador con pestañas *Papel* y *Tinta* para elegir libremente ocho
+    colores por tema: fondo, papel, tinta, texto secundario, líneas, fondo del menú, texto del menú
+    y acento matemático. Se ajustan con deslizadores R/G/B o escribiendo un código HEX (`#RRGGBB`,
+    `RRGGBB` o `#RGB`), con vista previa en vivo; los demás matices (texto atenuado, líneas del
+    menú, colores de sintaxis, sombras) se derivan automáticamente. *Restablecer tema* recupera la
+    paleta original del tema activo y todo se guarda en `settings.conf`.
 - **Bilingüe**: toda la interfaz y las plantillas cambian entre español e inglés al instante.
 - **Recientes con miniaturas**: la portada muestra los últimos documentos; al pasar el ratón por una
   fila aparece la miniatura de la primera página y la línea divisoria se vuelve tinta.
-- **Ajustes persistentes** en `%APPDATA%\GacerTex\settings.conf`; caché de compilación, miniaturas
-  y fuentes en `%LOCALAPPDATA%\GacerTex`.
+- **Ajustes persistentes** (incluidos los colores propios de Papel y Tinta, `colors_paper` y
+  `colors_ink`) en `%APPDATA%\GacerTex\settings.conf`; caché de compilación, miniaturas y fuentes en
+  `%LOCALAPPDATA%\GacerTex`.
 
 ### Capturas
 
@@ -106,6 +114,10 @@ y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Electron ni we
 |---|---|
 | ![Formula preview](docs/screenshots/formula.png) | ![Diagnostics](docs/screenshots/diagnostics.png) |
 
+| Personalización | Colores del tema |
+|---|---|
+| ![Customization](docs/screenshots/customize.png) | ![Theme colors](docs/screenshots/colors.png) |
+
 ### Requisitos
 
 - Windows 10/11 x86-64.
@@ -127,7 +139,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 99 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 106 pruebas (incluye compilación real con TeX Live)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
 ```
@@ -154,11 +166,18 @@ vista previa de fórmulas en vivo.
   editar, renombrar o borrar tus `.tex`.
 - **Hoja de menú reubicable**: por defecto asoma 32 px abajo; al pasar el ratón crece a 56 px y al
   hacer clic se despliega ocupando ~68 % de la ventana, dejando visible el resto (atenuado), con
-  filas numeradas y animación escalonada. En *Posición del menú* puedes cambiarla a una barra
-  superior o a un riel lateral izquierdo que se ensancha como panel al hacer clic. Un clic en la
-  zona visible o `Esc` la cierran:
+  filas numeradas y animación escalonada. En *Personalización → Posición del menú* puedes cambiarla
+  a una barra superior o a un riel lateral izquierdo que se ensancha como panel al hacer clic. Un
+  clic en la zona visible o `Esc` la cierran:
   `01 Nuevo documento · 02 Abrir archivo · 03 Guardar · 04 Compilar · 05 Exportar PDF ·
-  06 Plantillas · 07 Motor · 08 Tema · 09 Idioma · 10 Posición del menú`.
+  06 Plantillas · 07 Motor · 08 Idioma · 09 Personalización`.
+- **Personalización**: *Menú → Personalización* agrupa las opciones estéticas:
+  `01 Tema · 02 Posición del menú · 03 Colores del tema`. *Colores del tema* abre el editor de
+  paleta: elige *Papel* o *Tinta* (la pestaña activa cambia también el tema de la ventana), selecciona
+  uno de los ocho roles (Fondo, Papel, Tinta, Texto secundario, Líneas, Menú · fondo, Menú · texto o
+  Acento), mueve los deslizadores R/G/B o escribe un HEX válido en el campo; el cambio se aplica al
+  instante y se guarda solo. Las pestañas con `*` indican qué tema tiene colores propios y
+  *Restablecer tema* vuelve a la paleta original del tema activo.
 - **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
   editor se desplaza para mantener visible el cursor. Escribir `$`, `$$`, `\(` o `\[` completa el
@@ -202,9 +221,10 @@ vista previa de fórmulas en vivo.
 - `effects.blood`: fuentes, preferencias, diálogos nativos (`ui.desktop`), guardar/abrir/exportar,
   compilación síncrona con `latexmk`, compilación automática al guardar, rasterizado con
   `pdftoppm` + `image.decode` + subida GPU y SyncTeX (`synctex view`/`edit`).
-- `theme.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`, `latex_templates.blood`,
-  `settings.blood`: paleta y tipografía, textos ES/EN, argumentos de `latexmk`/SyncTeX/`latex`/
-  `dvipng`, analizador de registros, plantillas y códec de preferencias.
+- `theme.blood` + `theme_colors.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`,
+  `latex_templates.blood`, `settings.blood`: paletas y tipografía, modelo de colores propios (roles,
+  HEX y paleta derivada), textos ES/EN, argumentos de `latexmk`/SyncTeX/`latex`/`dvipng`,
+  analizador de registros, plantillas y códec de preferencias.
 
 El ejecutable se enlaza con `/SUBSYSTEM:WINDOWS` (`package.blood`), así que al abrirlo no aparece
 ninguna ventana de consola de cmd.
@@ -218,6 +238,7 @@ comprueba guardado, compilación, SyncTeX de ida y vuelta y rasterizado de fórm
 `--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--formula` (coloca el
 cursor en una fórmula para la captura), `--complete` (abre el autocompletado al final del
 documento), `--menu`, `--templates`, `--positions` (abre el selector de posición del menú),
+`--customize` (abre Personalización), `--colors` (abre los colores del tema),
 `--menu-pos <bottom|top|left>` (ancla el menú en ese borde), `--ink`, `--en`, `--fresh` (ignora los
 ajustes guardados), `--hover <x> <y>` (simula el puntero para capturas), `--zoom <pct>` y
 `--pan <pt>` (vista previa ampliada). Se usaron para generar las imágenes de `docs/screenshots`.
@@ -244,10 +265,10 @@ documentos por carpeta).
 ## English
 
 GacerTex is a LaTeX editor for Windows with an editorial interface: tightly tracked Inter Tight
-type, a paper-and-ink palette, 1 px hairlines, a black menu sheet that peeks and grows on hover
-(and can be docked at the bottom, top or as a left sidebar), and a recent documents list with
-hover thumbnails. The whole program is written in Blood and draws its window with Direct3D 12 and
-DirectWrite (`pkg/ui`); there is no Electron or webview.
+type, a paper-and-ink palette (fully customizable), 1 px hairlines, a menu sheet that peeks and
+grows on hover (and can be docked at the bottom, top or as a left sidebar), and a recent documents
+list with hover thumbnails. The whole program is written in Blood and draws its window
+with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 
 ### Features
 
@@ -290,17 +311,25 @@ DirectWrite (`pkg/ui`); there is no Electron or webview.
   template; your `.tex` files live in `%APPDATA%\GacerTex\templates` and appear in the same
   templates sheet for one-click new documents. *Open templates folder* opens that folder in
   Explorer.
-- **Pick where the menu lives**: in *Menu → Menu position* you can dock it at the **bottom**
-  (default), the **top** or as a **left sidebar**. The bar peeks from that edge and unfolds on
-  click, and the open menu adapts to each orientation; the choice is remembered between sessions.
-- **Two themes**: *Paper* (light) and *Ink* (dark). The menu bar uses each theme's inverted
-  contrast (black in Paper, light grey in Ink) while the expanded menu always uses the dark
-  editorial sheet. Switch from the header or the menu; the choice is remembered.
+- **Customization**: all aesthetic options live under *Menu → Customization*:
+  - **Theme**: switches between *Paper* (light) and *Ink* (dark). The bar and the expanded menu use
+    the active theme's inverted contrast (black in Paper, light grey in Ink). It can also be
+    switched from the home header and is remembered between sessions.
+  - **Menu position**: docks the menu at the **bottom** (default), the **top** or as a **left
+    sidebar**. The bar peeks from that edge and unfolds on click, and the open menu adapts to each
+    orientation.
+  - **Theme colors**: a customizer with *Paper* and *Ink* tabs to freely choose eight colors per
+    theme: background, paper, ink, secondary text, hairlines, menu background, menu text and math
+    accent. Adjust them with R/G/B sliders or by typing a HEX code (`#RRGGBB`, `RRGGBB` or `#RGB`),
+    with live preview; the remaining shades (dimmed text, menu hairlines, syntax colors, shadows)
+    are derived automatically. *Reset theme* restores the built-in palette for the active theme and
+    everything is saved in `settings.conf`.
 - **Bilingual UI**: every label and template switches between Spanish and English instantly.
 - **Recent documents with thumbnails**: the home view lists recent files; hovering a row reveals
   the first-page thumbnail and turns its hairline to ink.
-- **Persistent settings** in `%APPDATA%\GacerTex\settings.conf`; build cache, thumbnails and font
-  cache live under `%LOCALAPPDATA%\GacerTex`.
+- **Persistent settings** (including custom Paper and Ink colors, `colors_paper` and `colors_ink`)
+  in `%APPDATA%\GacerTex\settings.conf`; build cache, thumbnails and font cache live under
+  `%LOCALAPPDATA%\GacerTex`.
 
 ### Requirements
 
@@ -323,7 +352,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 99 tests (includes real TeX Live compilation)
+blood test                                   # 106 tests (includes real TeX Live compilation)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
 ```
@@ -347,11 +376,18 @@ Open `examples/articulo.tex` from the home view, or run
   *Open templates folder* shows it in Explorer so you can edit, rename or delete your `.tex` files.
 - **Relocatable menu sheet**: by default it peeks 32 px at the bottom; on hover it grows to 56 px
   and on click it unfolds to cover about 68 % of the window, leaving the rest visible (dimmed),
-  with numbered rows and a staggered entrance. Under *Menu position* you can move it to a top bar
-  or to a left rail that widens into a sidebar panel when clicked. Clicking the visible area or
-  pressing `Esc` closes it:
+  with numbered rows and a staggered entrance. Under *Customization → Menu position* you can move
+  it to a top bar or to a left rail that widens into a sidebar panel when clicked. Clicking the
+  visible area or pressing `Esc` closes it:
   `01 New document · 02 Open file · 03 Save · 04 Typeset · 05 Export PDF · 06 Templates ·
-  07 Engine · 08 Theme · 09 Language · 10 Menu position`.
+  07 Engine · 08 Language · 09 Customization`.
+- **Customization**: *Menu → Customization* groups the aesthetic options:
+  `01 Theme · 02 Menu position · 03 Theme colors`. *Theme colors* opens the palette editor: pick
+  *Paper* or *Ink* (the active tab also switches the window theme), select one of the eight roles
+  (Background, Paper, Ink, Secondary text, Hairlines, Menu · background, Menu · text or Accent),
+  drag the R/G/B sliders or type a valid HEX code in the field; changes apply instantly and save
+  automatically. Tabs marked with `*` have custom colors, and *Reset theme* restores the built-in
+  palette for the active theme.
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
   caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. Typing `\` opens
@@ -391,9 +427,10 @@ Open `examples/articulo.tex` from the home view, or run
 - `effects.blood`: fonts, preferences, native dialogs (`ui.desktop`), save/open/export, synchronous
   `latexmk` builds, build on save, `pdftoppm` + `image.decode` + GPU upload rasterization and
   SyncTeX (`synctex view`/`edit`).
-- `theme.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`, `latex_templates.blood`,
-  `settings.blood`: palette and typography, ES/EN strings, `latexmk`/SyncTeX/`latex`/`dvipng`
-  arguments, log parser, templates and preferences codec.
+- `theme.blood` + `theme_colors.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`,
+  `latex_templates.blood`, `settings.blood`: palettes and typography, custom color model (roles,
+  HEX and derived palette), ES/EN strings, `latexmk`/SyncTeX/`latex`/`dvipng` arguments, log
+  parser, templates and preferences codec.
 
 The executable links with `/SUBSYSTEM:WINDOWS` (`package.blood`), so opening it never spawns a cmd
 console window.
@@ -406,10 +443,11 @@ saving, builds, two-way SyncTeX and formula rasterization.
 
 `--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--formula` (place the
 caret inside a formula for the capture), `--complete` (open autocomplete at the end of the
-document), `--menu`, `--templates`, `--positions` (open the menu position picker),
-`--menu-pos <bottom|top|left>` (dock the menu on that edge), `--ink`, `--en`, `--fresh` (ignore
-saved preferences), `--hover <x> <y>` (simulate the pointer for captures), `--zoom <pct>` and
-`--pan <pt>` (zoomed preview). They were used to produce `docs/screenshots`.
+document), `--menu`, `--templates`, `--positions` (open the menu position picker), `--customize`
+(open Customization), `--colors` (open Theme colors), `--menu-pos <bottom|top|left>` (dock the menu
+on that edge), `--ink`, `--en`, `--fresh` (ignore saved preferences), `--hover <x> <y>` (simulate
+the pointer for captures), `--zoom <pct>` and `--pan <pt>` (zoomed preview). They were used to
+produce `docs/screenshots`.
 
 ### Status and roadmap
 
