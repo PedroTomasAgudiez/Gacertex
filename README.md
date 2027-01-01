@@ -84,8 +84,10 @@ para ver el flujo completo.
 
 - **Portada**: *Nuevo documento* crea un artículo a partir de la plantilla; *Abrir archivo* usa el
   diálogo nativo de Windows; las filas de *Documentos recientes* reabren el archivo.
-- **Hoja inferior «Menú»**: asoma 32 px; al pasar el ratón crece a 56 px y al hacer clic se abre a
-  pantalla completa con filas numeradas y animación escalonada:
+- **Hoja inferior «Menú»**: asoma 32 px; al pasar el ratón crece a 56 px y al hacer clic se
+  despliega desde abajo ocupando ~68 % de la ventana, dejando visibles arriba la cabecera y parte
+  del código y del documento (atenuados), con filas numeradas y animación escalonada. Un clic en
+  la zona visible o `Esc` la cierran:
   `01 Nuevo documento · 02 Abrir archivo · 03 Guardar · 04 Compilar · 05 Exportar PDF ·
   06 Plantillas · 07 Motor · 08 Tema · 09 Idioma`.
 - **Vista previa**: `−` y `+` cambian el zoom en pasos del 15 % (hasta 400 %); con más del 100 %
@@ -198,8 +200,10 @@ Open `examples/articulo.tex` from the home view, or run
 
 - **Home**: *New document* starts from the article template; *Open file* uses the native Windows
   dialog; *Recent documents* rows reopen their file.
-- **Bottom “Menu” sheet**: peeks 32 px, grows to 56 px on hover, and opens full-height on click
-  with numbered rows and a staggered entrance:
+- **Bottom “Menu” sheet**: peeks 32 px, grows to 56 px on hover, and slides up on click to cover
+  about 68 % of the window, leaving the header and the top of the code and the document visible
+  above it (dimmed), with numbered rows and a staggered entrance. Clicking the visible area or
+  pressing `Esc` closes it:
   `01 New document · 02 Open file · 03 Save · 04 Typeset · 05 Export PDF · 06 Templates ·
   07 Engine · 08 Theme · 09 Language`.
 - **Preview**: `−` and `+` change zoom in 15 % steps (up to 400 %); past 100 % you can drag the page

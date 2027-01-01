@@ -194,7 +194,7 @@ pub fn draw_sheet(s: State, p: Palette, mut v: ui.View<Msg>) {
     let vh = v.vp().h
     let sheet_id = ui.key("root").child("sheet_anchor").child("sheet")
     let hovered = v.hover_within(sheet_id)
-    let target_h = if s.sheet_open { vh } else if hovered { SHEET_PEEK_HOVER } else { SHEET_PEEK }
+    let target_h = if s.sheet_open { sheet_open_height(vh) } else if hovered { SHEET_PEEK_HOVER } else { SHEET_PEEK }
     let hh = v.spring("sheet_h", target_h, motion.SETTLE)
     // The expanded menu always uses the dark editorial sheet (the one the Paper theme shows).
     // Only the collapsed peek strip follows the active theme's inverted colors, so in the Ink
@@ -266,7 +266,8 @@ priv fn menu_meta(s: State, act: MenuAction) -> str {
 
 priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
     v.col("open", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-        v.row("sheet_top", ui.Box { w: .Fill, h: .Fixed { pt: 84.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+        v.rect("sheet_edge", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.inverse_hairline) }) })
+        v.row("sheet_top", ui.Box { w: .Fill, h: .Fixed { pt: 58.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
             draw_wordmark(mut v, p.inverse_fg)
             v.space()
             let close_st = v.style(ui.Style {
@@ -296,7 +297,7 @@ priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.row("sheet_foot", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+        v.row("sheet_foot", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
             v.text("foot_l", "v0.1.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
             v.space()
             v.text("foot_r", s.engine.tag(), ink_style(mut v, mono(10.5), p.inverse_muted))
@@ -307,7 +308,7 @@ priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
 priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number: str, title: str, meta: str, act: MenuAction) {
     let vis = v.spring("menu_vis_${ix}", if ix < s.reveal { 1.0 } else { 0.0 }, motion.SETTLE)
     let row_st = v.style(ui.Style { opacity: vis })
-    v.col_ix(ix, ui.Box { w: .Fill, gap: 8.0, style: row_st }) { mut v =>
+    v.col_ix(ix, ui.Box { w: .Fill, gap: 6.0, style: row_st }) { mut v =>
         v.on_click(.Menu(act))
         v.row("r", ui.Box { w: .Fill, align: .Center, gap: 0.0 }) { mut v =>
             v.col("numcol", ui.Box { w: .Fixed { pt: 156.0 } }) { mut v =>
@@ -315,11 +316,11 @@ priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number
             }
             if act is .Template(_) {
                 v.col("tcol", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", title, ink_style(mut v, display(27.0, 30.0, F_LIGHT), p.inverse_fg))
-                    v.text_box("d", meta, ui.Sizing.Fixed { pt: 520.0 }, ui.Sizing.Hug, ink_style(mut v, para(13.0, 18.0), p.inverse_muted))
+                    v.text("t", title, ink_style(mut v, display(24.0, 28.0, F_LIGHT), p.inverse_fg))
+                    v.text_box("d", meta, ui.Sizing.Fixed { pt: 520.0 }, ui.Sizing.Hug, ink_style(mut v, para(12.5, 17.0), p.inverse_muted))
                 }
             } else {
-                v.text("t", title, ink_style(mut v, display(28.0, 32.0, F_LIGHT), p.inverse_fg))
+                v.text("t", title, ink_style(mut v, display(24.0, 28.0, F_LIGHT), p.inverse_fg))
                 v.space()
                 if meta != "" {
                     v.col("metacol", ui.Box { w: .Fixed { pt: 300.0 }, align: .End }) { mut v =>
@@ -330,7 +331,7 @@ priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number
         }
         let line_st = v.style(ui.Style { bg: .Some(p.inverse_hairline), hover_bg: .Some(p.inverse_fg), inherit_hover: true })
         v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line_st })
-        v.spacer("gap", .Fill, .Fixed { pt: 10.0 })
+        v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
     }
 }
 
@@ -549,6 +550,12 @@ pub fn app_draw(s: State, mut v: ui.View<Msg>) {
             } else {
                 draw_edit(s, p, mut v)
             }
+        }
+        if s.sheet_open {
+            // Clicking the dimmed document area above the sheet closes the menu.
+            let scrim_st = v.style(ui.Style { bg: .Some(p.scrim) })
+            v.rect("scrim", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
+            v.on_click(.MenuClose)
         }
         v.col("sheet_anchor", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
             draw_sheet(s, p, mut v)

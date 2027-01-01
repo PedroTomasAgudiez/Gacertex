@@ -84,7 +84,7 @@ pub fn palette(kind: ThemeKind) -> Palette {
             inverse_muted: hex(0x9c9c9c)
             inverse_hairline: hex(0x2b2b2b)
             shadow: ui.Color.from_rgb(0x000000, 0.14)
-            scrim: ui.Color.from_rgb(0x000000, 0.35)
+            scrim: ui.Color.from_rgb(0x000000, 0.14)
             code_ink: hex(0x111111)
         },
         .Ink => Palette {
@@ -101,7 +101,7 @@ pub fn palette(kind: ThemeKind) -> Palette {
             inverse_muted: hex(0x585858)
             inverse_hairline: hex(0xb4b4b4)
             shadow: ui.Color.from_rgb(0x000000, 0.55)
-            scrim: ui.Color.from_rgb(0x000000, 0.55)
+            scrim: ui.Color.from_rgb(0x000000, 0.35)
             code_ink: hex(0xf0f0f0)
         },
     }
@@ -138,6 +138,20 @@ pub const GUTTER: f32 = 40.0
 pub const HEADER_H: f32 = 64.0
 pub const SHEET_PEEK: f32 = 32.0
 pub const SHEET_PEEK_HOVER: f32 = 56.0
+/// Fraction of the window height the expanded bottom sheet covers, leaving the header and the
+/// top of the editor and preview visible above it.
+pub const SHEET_OPEN_FRAC: f32 = 0.68
+
+/// Height of the expanded bottom sheet for a window of height `vh`: about 68 % of the window,
+/// clamped so a strip of the document stays visible above it and rows still fit on small windows.
+@budget(max_heap_allocs: 0)
+pub fn sheet_open_height(vh: f32) -> f32 {
+    let frac = vh * SHEET_OPEN_FRAC
+    let wanted = if frac < 300.0 { 300.0 } else { frac }
+    let top_room = vh - 110.0
+    let cap = if top_room < 220.0 { 220.0 } else { top_room }
+    if wanted > cap { cap } else { wanted }
+}
 
 test "theme kinds round trip" {
     assert ThemeKind.Paper.toggled() == ThemeKind.Ink
@@ -146,6 +160,13 @@ test "theme kinds round trip" {
     assert ThemeKind.from_code("paper") == ThemeKind.Paper
     assert ThemeKind.from_code("") == ThemeKind.Paper
     assert ThemeKind.Paper.code() == "paper"
+}
+
+test "expanded sheet leaves the top of the window visible" {
+    assert sheet_open_height(760.0) > 480.0 && sheet_open_height(760.0) < 540.0
+    assert sheet_open_height(760.0) <= 760.0 - 110.0
+    assert sheet_open_height(500.0) <= 500.0 - 110.0
+    assert sheet_open_height(300.0) == 220.0
 }
 
 test "palettes disagree on background lightness" {

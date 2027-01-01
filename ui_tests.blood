@@ -31,7 +31,7 @@ test "activating Typeset on an unsaved document requests the save dialog first" 
     assert !s.want_compile
 }
 
-test "clicking the bottom sheet peek opens the menu and Esc closes it" {
+test "the bottom sheet opens partially, closes from the scrim above it and from Esc" {
     let .Some(s) = new_state("") else { assert false; return }
     let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
     let sh = ui.FakeShell {}
@@ -40,6 +40,23 @@ test "clicking the bottom sheet peek opens the menu and Esc closes it" {
     w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
     assert s.sheet_open
     assert s.sheet_view == .Menu
+    // Advance the spring clock so the sheet finishes sliding up.
+    let step_i: u64 = 0
+    while step_i < 24u64 {
+        w.input_with(mut s, .Tick { now_ns: 1000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    // The sheet covers ~68 % of the window, so the header and top of the document stay visible.
+    let sheet = w.rect_of(ui.key("root").child("sheet_anchor").child("sheet")) ?? ui.Rect.zero()
+    assert sheet.h > 480.0 && sheet.h < 540.0
+    assert sheet.y > 200.0
+    // Clicking the visible document area above the sheet (the scrim) dismisses the menu.
+    w.input_with(mut s, .Activate { id: ui.key("root").child("scrim") }, app_draw, app_on)
+    assert !s.sheet_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
+    assert s.sheet_open
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     w.input_with(mut s, .Key { key: ui.KeyIn.Escape, mods: ui.Mods {} }, app_draw, app_on)
     assert !s.sheet_open
