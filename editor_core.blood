@@ -8,8 +8,8 @@ pub const EDITOR_LINE_H: f32 = 21.0
 pub const EDITOR_GUTTER: f32 = 48.0
 
 /// Number of monospace columns that fit in the editor pane for a window width `vw`.
-pub fn editor_text_cols(vw: f32) -> u64 {
-    let pane = (vw - 1.0) * (1.08 / 2.08)
+pub fn editor_text_cols(vw: f32, split: f32) -> u64 {
+    let pane = (vw - SPLIT_W) * split
     let inner = pane - 2.0 * PAGE_PAD
     let text_w = inner - EDITOR_GUTTER - 6.0
     let cols = text_w / EDITOR_ADV
@@ -296,8 +296,10 @@ test "caret and point mapping agree across wrapped rows" {
     assert move_vertical(text, rows, 0u64, -1i64) == 0u64
 }
 
-test "editor columns follow the window width" {
-    let c = editor_text_cols(1180.0)
+test "editor columns follow the window width and split" {
+    let c = editor_text_cols(1180.0, SPLIT_DEFAULT)
     assert c > 55u64 && c < 68u64
-    assert editor_text_cols(400.0) == 20u64
+    assert editor_text_cols(400.0, SPLIT_DEFAULT) == 20u64
+    assert editor_text_cols(1180.0, 0.7) > c
+    assert editor_text_cols(1180.0, 0.3) < c
 }

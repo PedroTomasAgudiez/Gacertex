@@ -19,8 +19,8 @@ bottom sheet menu that peeks and expands on hover, and recent documents with hov
 | File | Role |
 |---|---|
 | `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, caret scroll reveal, editor scroll mirror, formula render thread slot, dev flags (`--shot`, `--open`, `--compile`, `--outline`, `--formula`, `--menu`, `--templates`, `--ink`, `--en`, `--fresh`, `--hover`, `--zoom`, `--pan`) |
-| `state.blood` | `State`, `Msg`, `MenuAction`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), custom/built-in template sheet state, outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
-| `views.blood` | pure draw: header, home/recent list, bottom sheet, editor/preview panes, outline panel, floating formula tab, diagnostics, toast |
+| `state.blood` | `State`, `Msg`, `MenuAction`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), draggable editor/preview split, custom/built-in template sheet state, outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
+| `views.blood` | pure draw: header, home/recent list, bottom sheet, editor/preview panes + draggable splitter, outline panel, floating formula tab, diagnostics, toast |
 | `editor_view.blood` / `editor_core.blood` | custom syntax-highlighted code editor view (rows, gutter, selection, caret, pointer/key input) and pure wrap/caret/offset math over `ui.doc.Document` |
 | `latex_syntax.blood` / `latex_outline.blood` / `latex_math.blood` | pure LaTeX lexer (`SynToken`, math/comments/braces/commands), section outline parser, math-span scanner and standalone formula TeX wrapper |
 | `formula_render.blood` | background `latex` + `dvipng` worker thread (`RenderSlot`, `FormulaRenderJob`), PNG upload and cache under `%LOCALAPPDATA%\GacerTex\formula\cache` |

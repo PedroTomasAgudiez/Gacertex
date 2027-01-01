@@ -360,16 +360,30 @@ priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number
 // Workspace (editor + preview)
 // ---------------------------------------------------------------------------
 
+priv fn splitter_drag(ev: ui.DragEvent) -> Option<Msg> {
+    .Some(Msg.SplitDrag { phase: ev.kind, dx: ev.dx })
+}
+
+priv fn draw_splitter(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let hit_st = v.style(ui.Style { bg: .Some(p.bg), hover_bg: .Some(p.hairline) })
+    v.col("splitter", ui.Box { w: .Fill, h: .Fill, align: .Center, style: hit_st }) { mut v =>
+        v.on_drag(splitter_drag)
+        let lw = if s.split_drag { 2.0 } else { 1.0 }
+        let lc = if s.split_drag { p.ink } else { p.hairline }
+        v.rect("split_line", ui.Box { w: .Fixed { pt: lw }, h: .Fill, style: v.style(ui.Style { bg: .Some(lc) }) })
+    }
+}
+
 pub fn draw_edit(s: State, p: Palette, mut v: ui.View<Msg>) {
     v.col("edit", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         draw_header(s, p, mut v)
         v.grid("panes", ui.Box { w: .Fill, h: .Fill }, [
-            ui.GridTrack.Fr { n: 1.08 },
-            ui.GridTrack.Fixed { pt: 1.0 },
-            ui.GridTrack.Fr { n: 1.0 },
+            ui.GridTrack.Fr { n: s.split },
+            ui.GridTrack.Fixed { pt: SPLIT_W },
+            ui.GridTrack.Fr { n: 1.0 - s.split },
         ]) { mut v =>
             draw_editor_pane(s, p, mut v)
-            v.rect("vline", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
+            draw_splitter(s, p, mut v)
             draw_preview_pane(s, p, mut v)
         }
         v.spacer("sheet_gap", .Fill, .Fixed { pt: SHEET_PEEK })
@@ -415,7 +429,7 @@ priv fn formula_tab_size(s: State) -> FormulaTabSize {
 /// is scrolled out of view or the pane is too small.
 priv fn formula_overlay_pos(s: State, vw: f32, vh: f32) -> Option<(f32, f32)> {
     let tab = formula_tab_size(s)
-    let pane_w = (vw - 1.0) * (1.08 / 2.08)
+    let pane_w = (vw - SPLIT_W) * s.split
     let pane_h = vh - (HEADER_H + 1.0) - SHEET_PEEK
     if pane_w < 120.0 || pane_h < 120.0 { return .None }
     let outline_h = if s.outline_open {
@@ -654,7 +668,7 @@ priv fn preview_reply(move e: ui.InputEvent, pressed: bool, overflow: bool) -> u
 
 priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
     let vw = v.vp().w
-    let avail_w = preview_avail_width(vw)
+    let avail_w = preview_avail_width(vw, s.split)
     let pane_st = v.style(ui.Style { bg: .Some(p.bg) })
     v.col("preview_pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: pane_st }) { mut v =>
         v.row("pv_head", ui.Box {
@@ -685,7 +699,7 @@ priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
         v.rect("pv_line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
         if s.preview.image is .Some(pg) {
             // 100 % fits the page to the preview pane width; above that the page overflows and pans.
-            let (show_w, show_h) = preview_display_size(pg, s.preview.zoom, vw)
+            let (show_w, show_h) = preview_display_size(pg, s.preview.zoom, vw, s.split)
             let overflow = show_w > avail_w + 0.5
             let max_pan = std.num.max<f32>(0.0, show_w - avail_w)
             let pan = std.num.min<f32>(max_pan, std.num.max<f32>(0.0, s.preview.pan_x))

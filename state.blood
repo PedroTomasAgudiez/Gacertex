@@ -147,6 +147,7 @@ pub enum Msg {
     PreviewUp { x: f32, y: f32 }
     PreviewCancel
     SyncForward
+    SplitDrag { phase: ui.DragKind, dx: f32 }
 }
 
 pub struct State {
@@ -167,6 +168,10 @@ pub struct State {
     pub want_open_templates_dir: bool = false
     pub editor: EditorState = EditorState {}
     pub preview: PreviewState = PreviewState {}
+    /// Editor share of the flexible panes width (dragged by the divider between panes).
+    pub split: f32 = SPLIT_DEFAULT
+    pub split_drag: bool = false
+    pub split_drag_base: f32 = SPLIT_DEFAULT
     pub diagnostics: Vec<Diagnostic> = []
     pub compile_status: CompileStatus = .Never
     pub compile_note: str = ""
@@ -263,15 +268,21 @@ pub fn clamp_zoom(z: f32) -> f32 {
     if z < 0.45 { 0.45 } else if z > 4.0 { 4.0 } else { z }
 }
 
+/// Clamps the editor pane share while keeping both panes usable.
+pub fn clamp_split(z: f32) -> f32 {
+    if !std.f32.is_finite(z) { return SPLIT_DEFAULT }
+    if z < SPLIT_MIN { SPLIT_MIN } else if z > SPLIT_MAX { SPLIT_MAX } else { z }
+}
+
 /// Usable width of the preview page area for a logical window width `vw` (grid column minus
 /// scroll padding).
-pub fn preview_avail_width(vw: f32) -> f32 {
-    std.num.max<f32>(120.0, (vw - 1.0) * (1.0 / 2.08) - 68.0)
+pub fn preview_avail_width(vw: f32, split: f32) -> f32 {
+    std.num.max<f32>(120.0, (vw - SPLIT_W) * (1.0 - split) - 68.0)
 }
 
 /// On-screen `(width, height)` in logical points of `img` at `zoom` for window width `vw`.
-pub fn preview_display_size(img: PageImage, zoom: f32, vw: f32) -> (f32, f32) {
-    let avail = preview_avail_width(vw)
+pub fn preview_display_size(img: PageImage, zoom: f32, vw: f32, split: f32) -> (f32, f32) {
+    let avail = preview_avail_width(vw, split)
     let dpi = if img.dpi > 0u64 { img.dpi.to_f32() } else { 144.0 }
     let nat_w = img.w.to_f32() * 96.0 / dpi
     let nat_h = img.h.to_f32() * 96.0 / dpi
@@ -288,9 +299,10 @@ pub fn preview_raster_dpi(zoom: f32) -> u64 {
 /// Maximum horizontal pan (points) that keeps the zoomed page covering the preview pane.
 pub fn preview_max_pan(s: State) -> f32 {
     let .Some(img) = s.preview.image else { return 0.0 }
-    let avail = preview_avail_width(s.win_w)
-    let (w, _) = preview_display_size(img, s.preview.zoom, s.win_w)
-    std.num.max<f32>(0.0, w - avail)
+    let avail = preview_avail_width(s.win_w, s.split)
+    let (w, _) = preview_display_size(img, s.preview.zoom, s.win_w, s.split)
+    let diff = w - avail
+    if diff > 0.05 { diff } else { 0.0 }
 }
 
 pub fn clamp_pan(mut s: State) {
@@ -358,6 +370,7 @@ pub fn install_doc(mut s: State, move path: Option<str>, move name: str, move te
     s.want_focus_editor = false
     s.want_save_template = false
     s.want_open_templates_dir = false
+    s.split_drag = false
     s.reveal_caret = true
     if s.formula.image is .Some(pg) { s.formula_garbage.push(pg.id) }
     s.formula = FormulaState {}
@@ -1209,7 +1222,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
         .PreviewUp { x, y } => {
             if s.preview.press_active && !s.preview.press_drag && s.preview.has_pdf {
                 if s.preview.image is .Some(pg) {
-                    let (sw, sh) = preview_display_size(pg, s.preview.zoom, s.win_w)
+                    let (sw, sh) = preview_display_size(pg, s.preview.zoom, s.win_w, s.split)
                     let dpi = if pg.dpi > 0u64 { pg.dpi.to_f32() } else { 144.0 }
                     let page_w = pg.w.to_f32() * 72.0 / dpi
                     let page_h = pg.h.to_f32() * 72.0 / dpi
@@ -1241,6 +1254,32 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
                 }
             }
         }
+        .SplitDrag { phase, dx } => {
+            match phase {
+                .Start => {
+                    s.split_drag = true
+                    s.split_drag_base = s.split
+                }
+                .Move => {
+                    if s.split_drag {
+                        let avail = s.win_w - SPLIT_W
+                        if avail > 100.0 {
+                            s.split = clamp_split(s.split_drag_base + dx / avail)
+                        }
+                    }
+                }
+                .End => {
+                    if s.split_drag {
+                        let avail = s.win_w - SPLIT_W
+                        if avail > 100.0 {
+                            s.split = clamp_split(s.split_drag_base + dx / avail)
+                        }
+                    }
+                    s.split_drag = false
+                }
+                .Cancel => s.split_drag = false,
+            }
+        }
     }
     if s.toast_seq != old_seq {
         cmds.after(std.time.millis(2800), .ToastExpire(s.toast_seq))
@@ -1251,6 +1290,14 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+test "split clamps between usable editor and preview shares" {
+    assert clamp_split(0.5) == 0.5
+    assert clamp_split(0.01) == SPLIT_MIN
+    assert clamp_split(0.99) == SPLIT_MAX
+    assert clamp_split(std.f32.NAN) == SPLIT_DEFAULT
+    assert clamp_split(SPLIT_DEFAULT) == SPLIT_DEFAULT
+}
 
 test "two_digits pads only single digits" {
     assert two_digits(0u64) == "00"
@@ -1326,7 +1373,7 @@ test "a click on the preview page requests an inverse SyncTeX lookup in page poi
     s.preview.has_pdf = true
     s.preview.page = 1u64
     s.preview.image = .Some(PageImage { id: ui.ImageId { raw: 1u32 }, w: 1190u64, h: 1684u64, dpi: 144u64 })
-    let (sw, sh) = preview_display_size(s.preview.image ?? PageImage { id: ui.ImageId { raw: 0u32 }, w: 0u64, h: 0u64, dpi: 144u64 }, 1.0, 1180.0)
+    let (sw, sh) = preview_display_size(s.preview.image ?? PageImage { id: ui.ImageId { raw: 0u32 }, w: 0u64, h: 0u64, dpi: 144u64 }, 1.0, 1180.0, s.split)
     let _ = app_on(mut s, Msg.PreviewDown { x: sw * 0.5, y: sh * 0.25 }, ui.Cmds.new<Msg>())
     let _ = app_on(mut s, Msg.PreviewMove { x: sw * 0.5 + 1.0, y: sh * 0.25 }, ui.Cmds.new<Msg>())
     let _ = app_on(mut s, Msg.PreviewUp { x: sw * 0.5 + 1.0, y: sh * 0.25 }, ui.Cmds.new<Msg>())

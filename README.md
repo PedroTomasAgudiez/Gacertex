@@ -43,10 +43,11 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
   incompleta avisa con «Fórmula incompleta»; si no hay TeX Live, con «Sin TeX Live». La pestaña
   solo se muestra mientras el editor tiene el foco y el cursor sigue dentro de la fórmula.
 - **Editor + vista previa** en dos paneles: escribes a la izquierda y ves la página compilada a la
-  derecha, con navegación de páginas y zoom del 45 % al 400 %. El 100 % ajusta la página al ancho
-  del panel; al ampliar más, la página se puede arrastrar con el ratón (o desplazar en horizontal
-  con el trackpad/rueda) y una barra fina indica la porción visible. Al hacer clic en el porcentaje
-  se vuelve al 100 %.
+  derecha, con navegación de páginas y zoom del 45 % al 400 %. La línea divisoria entre ambos se
+  puede arrastrar con el ratón para dar más espacio al editor o a la vista previa. El 100 % ajusta
+  la página al ancho del panel; al ampliar más, la página se puede arrastrar con el ratón (o
+  desplazar en horizontal con el trackpad/rueda) y una barra fina indica la porción visible. Al
+  hacer clic en el porcentaje se vuelve al 100 %.
 - **Compilación con `latexmk` y compilación automática al guardar**: por defecto
   `latexmk -pdf` (pdflatex con UTF-8/T1), probado con texto en español (tildes, eñes, `¿¡`,
   comillas angulares y `babel` en español). También puedes cambiar a `latexmk -xelatex` o
@@ -106,7 +107,7 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 Desde la raíz del repositorio:
 
 ```powershell
-blood test                                   # 87 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 89 pruebas (incluye compilación real con TeX Live)
 blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
@@ -139,6 +140,9 @@ vista previa de fórmulas en vivo.
   editor se desplaza para mantener visible el cursor. Escribir `$`, `$$`, `\(` o `\[` completa el
   cierre automáticamente. Si el cursor está dentro de una fórmula, aparece una pestaña flotante
   con su prerrender; se oculta al salir de la fórmula, abrir el menú o perder el foco del editor.
+- **División de paneles**: arrastra la línea vertical entre el editor y la vista previa para
+  cambiar el reparto de anchura; se mantiene entre 28 % y 72 % para que ambos paneles sigan siendo
+  utilizables.
 - **Vista previa**: `−` y `+` cambian el zoom en pasos del 15 % (hasta 400 %); con más del 100 %
   puedes arrastrar la página horizontalmente o usar un gesto horizontal del trackpad; hacer clic en
   el porcentaje restablece el 100 % (ajuste al ancho). La calidad de rasterizado sube con el zoom.
@@ -235,9 +239,10 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
   formula”; missing TeX Live shows “No TeX Live”. The tab is visible only while the editor is
   focused and the caret stays inside the formula.
 - **Editor + preview** in two panes: write on the left, see the compiled page on the right, with
-  page navigation and zoom from 45 % to 400 %. 100 % fits the page to the pane width; beyond that
-  the page can be dragged with the mouse (or scrolled horizontally with a trackpad/wheel) and a
-  thin bar shows the visible slice. Clicking the percentage returns to 100 %.
+  page navigation and zoom from 45 % to 400 %. Drag the divider between the panes with the mouse
+  to give more room to the editor or the preview. 100 % fits the page to the pane width; beyond
+  that the page can be dragged with the mouse (or scrolled horizontally with a trackpad/wheel) and
+  a thin bar shows the visible slice. Clicking the percentage returns to 100 %.
 - **`latexmk` builds and build on save**: defaults to `latexmk -pdf` (pdflatex with UTF-8/T1),
   tested with Spanish text (accents, ñ, `¿¡`, angle quotes and Spanish `babel`). Switch to
   `latexmk -xelatex` or `latexmk -lualatex` from the menu. Saving a document with TeX Live
@@ -276,7 +281,7 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 From the repository root:
 
 ```powershell
-blood test                                   # 87 tests (includes real TeX Live compilation)
+blood test                                   # 89 tests (includes real TeX Live compilation)
 blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
@@ -308,6 +313,8 @@ Open `examples/articulo.tex` from the home view, or run
   caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. When the caret is
   inside a formula, a floating preview tab appears with its prerender; it hides when leaving the
   formula, opening the menu or blurring the editor.
+- **Pane divider**: drag the vertical line between the editor and the preview to change the width
+  split; it stays between 28 % and 72 % so both panes remain usable.
 - **Preview**: `−` and `+` change zoom in 15 % steps (up to 400 %); past 100 % you can drag the page
   horizontally or use a horizontal trackpad gesture; clicking the percentage resets to 100 % (fit
   to pane width). Raster resolution follows the zoom so text stays sharp. The *SyncTeX* button does

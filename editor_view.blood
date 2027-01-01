@@ -28,7 +28,7 @@ priv fn first_token_after(tokens: Vec<SynToken>, at: u64) -> u64 {
 /// Draws the editor's visual rows inside the enclosing `editor_scroll` container.
 pub fn draw_code_editor(s: State, p: Palette, mut v: ui.View<Msg>) {
     let vw = v.vp().w
-    let cols = editor_text_cols(vw)
+    let cols = editor_text_cols(vw, s.split)
     let text = s.doc.textdoc.text()
     let rows = wrap_rows(text, cols)
     let sel = s.editor.selection

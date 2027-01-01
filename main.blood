@@ -151,7 +151,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             state.win_w = vp_w
             clamp_pan(mut state)
         }
-        let cols = editor_text_cols(vp_w)
+        let cols = editor_text_cols(vp_w, state.split)
         if cols != state.editor_cols { state.editor_cols = cols }
         if state.reveal_caret {
             state.reveal_caret = false

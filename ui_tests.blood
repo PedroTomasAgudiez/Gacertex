@@ -138,6 +138,41 @@ test "window shortcuts still work while the code editor has focus" {
     assert !s.sheet_open
 }
 
+test "dragging the divider resizes editor and preview panes" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "hola")
+    s.win_w = 1180.0
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let panes = ui.key("root").child("main").child("edit").child("panes")
+    let ed_before = w.rect_of(panes.child("editor_pane")) ?? ui.Rect.zero()
+    let pv_before = w.rect_of(panes.child("preview_pane")) ?? ui.Rect.zero()
+    let sp = w.rect_of(panes.child("splitter")) ?? ui.Rect.zero()
+    assert sp.w > 6.0 && sp.w < 12.0
+    let sx = sp.x + sp.w * 0.5
+    let sy = sp.y + 100.0
+    w.input_with(mut s, .Down { x: sx, y: sy }, app_draw, app_on)
+    w.input_with(mut s, .Move { x: sx + 80.0, y: sy }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: sx + 80.0, y: sy }, app_draw, app_on)
+    assert s.split > SPLIT_DEFAULT + 0.04
+    assert !s.split_drag
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let ed_after = w.rect_of(panes.child("editor_pane")) ?? ui.Rect.zero()
+    let pv_after = w.rect_of(panes.child("preview_pane")) ?? ui.Rect.zero()
+    assert ed_after.w > ed_before.w + 60.0
+    assert pv_after.w < pv_before.w - 60.0
+    // Dragging past the right edge clamps to the maximum editor share.
+    let sp2 = w.rect_of(panes.child("splitter")) ?? ui.Rect.zero()
+    let sx2 = sp2.x + sp2.w * 0.5
+    w.input_with(mut s, .Down { x: sx2, y: sy }, app_draw, app_on)
+    w.input_with(mut s, .Move { x: sx2 + 5000.0, y: sy }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: sx2 + 5000.0, y: sy }, app_draw, app_on)
+    assert s.split == SPLIT_MAX
+    assert !s.split_drag
+}
+
 test "typing math delimiters in the editor auto-closes them through view input" {
     let .Some(s) = new_state("") else { assert false; return }
     install_doc(mut s, .None, "Sin título", "a")
