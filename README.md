@@ -103,24 +103,33 @@ sin Electron ni webview.
 - Windows 10/11 x86-64.
 - [Blood](https://github.com/anomalyco/blood) 0.0.30 o posterior, con LLVM/Clang y las bibliotecas
   MSVC/Windows SDK (consulta [docs/windows-bootstrap.md](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md)).
+  El instalador de Blood lo deja en `%LOCALAPPDATA%\Programs\Blood` y añade `bin` al `PATH`; abre
+  una terminal nueva después de instalarlo.
 - [TeX Live](https://tug.org/texlive/) con `latexmk`, `pdftoppm`, `pdfinfo`, `synctex`, `latex` y
   `dvipng` en el `PATH` (probado con TeX Live 2026). GacerTex también busca `latexmk.exe` en
   `C:\texlive\<año>\bin\windows`.
 
-### Ejecutar
+### Instalación desde el repositorio
 
-Desde la raíz del repositorio:
+Todavía no hay instalador ni release precompilada: si partes del repositorio hay que compilarlo con
+Blood. Con los requisitos anteriores instalados:
 
 ```powershell
+git clone https://github.com/PedroTomasAgudiez/Gacertex.git
+cd Gacertex
+
+blood check
 blood test                                   # 97 pruebas (incluye compilación real con TeX Live)
-blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
 ```
 
 La primera ejecución copia las fuentes incluidas (`assets/fonts`) a
 `%LOCALAPPDATA%\GacerTex\fonts`, de modo que después puedes lanzar el ejecutable desde cualquier
-directorio. Si las fuentes no se encuentran, se usan `Segoe UI Variable` y `Cascadia Mono`.
+directorio. Si las fuentes no se encuentran, se usan `Segoe UI Variable` y `Cascadia Mono`. Los
+ajustes se guardan en `%APPDATA%\GacerTex\settings.conf`, las plantillas propias en
+`%APPDATA%\GacerTex\templates` y la caché de compilación, miniaturas y fórmulas en
+`%LOCALAPPDATA%\GacerTex`.
 
 Abre `examples/articulo.tex` desde la portada o con `.\build\gacertex.exe --open examples\articulo.tex --compile`
 para ver el flujo completo, o `examples/formulas.tex` (por ejemplo con `--formula`) para probar la
@@ -284,24 +293,32 @@ and draws its window with Direct3D 12 and DirectWrite (`pkg/ui`); there is no El
 - Windows 10/11 x86-64.
 - [Blood](https://github.com/anomalyco/blood) 0.0.30 or newer with LLVM/Clang and the MSVC/Windows
   SDK libraries (see [docs/windows-bootstrap.md](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md)).
+  The Blood installer places it in `%LOCALAPPDATA%\Programs\Blood` and adds `bin` to `PATH`; open a
+  new terminal after installing it.
 - [TeX Live](https://tug.org/texlive/) with `latexmk`, `pdftoppm`, `pdfinfo`, `synctex`, `latex`
   and `dvipng` on `PATH` (tested with TeX Live 2026). GacerTex also probes
   `C:\texlive\<year>\bin\windows`.
 
-### Run
+### Install from the repository
 
-From the repository root:
+There is no installer or prebuilt release yet: when starting from the repository you build it with
+Blood. With the requirements above installed:
 
 ```powershell
+git clone https://github.com/PedroTomasAgudiez/Gacertex.git
+cd Gacertex
+
+blood check
 blood test                                   # 97 tests (includes real TeX Live compilation)
-blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
 ```
 
 On first launch the bundled fonts (`assets/fonts`) are copied to
 `%LOCALAPPDATA%\GacerTex\fonts`, so the executable can later be started from any directory. If no
-font files are found, `Segoe UI Variable` and `Cascadia Mono` are used instead.
+font files are found, `Segoe UI Variable` and `Cascadia Mono` are used instead. Settings live in
+`%APPDATA%\GacerTex\settings.conf`, custom templates in `%APPDATA%\GacerTex\templates`, and the
+build, thumbnail and formula caches in `%LOCALAPPDATA%\GacerTex`.
 
 Open `examples/articulo.tex` from the home view, or run
 `.\build\gacertex.exe --open examples\articulo.tex --compile`, to see the full flow, or
