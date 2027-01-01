@@ -390,6 +390,127 @@ fn editor_replace(mut s: State, move text: str) -> bool {
     } else { false }
 }
 
+priv fn editor_type_dollar(mut s: State) {
+    let sel = s.editor.selection
+    if !ui.doc.Selection.is_empty(sel) {
+        let _ = editor_replace(mut s, r"$")
+        return
+    }
+    let caret = sel.caret
+    let expand = false
+    let skip_to: Option<u64> = .None
+    {
+        let text = s.doc.textdoc.text()
+        let n = text.len()
+        let spans = scan_math_spans(text)
+        let j: u64 = 0
+        while j < spans.len() {
+            let sp = spans[j]
+            if sp.closed && sp.env is .None && caret >= sp.content_end && caret < sp.close_end
+                && caret < n && text.byte(caret) == 36u8 {
+                skip_to = .Some(caret + 1u64)
+                break
+            }
+            j += 1u64
+        }
+        if skip_to is .None && caret > 0u64 && caret < n && text.byte(caret - 1u64) == 36u8
+            && text.byte(caret) == 36u8 {
+            // `$|$` empty inline pair becomes `$$|$$`; not when right after another closed span.
+            let adjacent_closed = false
+            let k: u64 = 0
+            while k < spans.len() {
+                if spans[k].closed && spans[k].close_end == caret { adjacent_closed = true }
+                k += 1u64
+            }
+            if !adjacent_closed { expand = true }
+        }
+    }
+    if expand {
+        s.editor.selection = ui.doc.Selection { anchor: caret - 1u64, caret: caret + 1u64 }
+        let _ = editor_replace(mut s, r"$$$$")
+        let nc = caret + 1u64
+        s.editor.selection = ui.doc.Selection { anchor: nc, caret: nc }
+        s.reveal_caret = true
+        return
+    }
+    if skip_to is .Some(nc) {
+        s.editor.selection = ui.doc.Selection { anchor: nc, caret: nc }
+        s.reveal_caret = true
+        return
+    }
+    if editor_replace(mut s, r"$$") {
+        let nc = caret + 1u64
+        s.editor.selection = ui.doc.Selection { anchor: nc, caret: nc }
+        s.reveal_caret = true
+    }
+}
+
+priv fn editor_type_after_backslash(mut s: State, ch: u8) -> bool {
+    let sel = s.editor.selection
+    if !ui.doc.Selection.is_empty(sel) { return false }
+    let caret = sel.caret
+    let odd = {
+        let text = s.doc.textdoc.text()
+        let n = std.num.min<u64>(caret, text.len())
+        let i = n
+        while i > 0u64 && text.byte(i - 1u64) == 92u8 { i -= 1u64 }
+        ((n - i) % 2u64) == 1u64
+    }
+    if !odd { return false }
+    let pair = if ch == 40u8 { r"(\)" } else { r"[\]" }
+    if !editor_replace(mut s, move pair) { return false }
+    let nc = caret + 1u64
+    s.editor.selection = ui.doc.Selection { anchor: nc, caret: nc }
+    s.reveal_caret = true
+    true
+}
+
+priv fn editor_insert_delim_pair(mut s: State, move pair: str, caret_after: u64) {
+    let sel = s.editor.selection
+    if !ui.doc.Selection.is_empty(sel) {
+        let _ = editor_replace(mut s, move pair)
+        return
+    }
+    let start = sel.caret
+    if editor_replace(mut s, move pair) {
+        let nc = start + caret_after
+        s.editor.selection = ui.doc.Selection { anchor: nc, caret: nc }
+        s.reveal_caret = true
+    }
+}
+
+/// Inserts typed text, auto-closing math delimiters when the user starts `$`, `$$`, `\(` or `\[`.
+pub fn editor_type_text(mut s: State, move raw: str) {
+    if raw == r"$" {
+        editor_type_dollar(mut s)
+        return
+    }
+    if raw == r"$$" {
+        if !ui.doc.Selection.is_empty(s.editor.selection) {
+            let _ = editor_replace(mut s, move raw)
+            return
+        }
+        editor_type_dollar(mut s)
+        editor_type_dollar(mut s)
+        return
+    }
+    if raw == "(" || raw == "[" {
+        let ch: u8 = if raw == "(" { 40u8 } else { 91u8 }
+        if editor_type_after_backslash(mut s, ch) { return }
+    } else if raw == "\\(" {
+        if ui.doc.Selection.is_empty(s.editor.selection) {
+            editor_insert_delim_pair(mut s, r"\(\)", 2u64)
+            return
+        }
+    } else if raw == "\\[" {
+        if ui.doc.Selection.is_empty(s.editor.selection) {
+            editor_insert_delim_pair(mut s, r"\[\]", 2u64)
+            return
+        }
+    }
+    let _ = editor_replace(mut s, move raw)
+}
+
 fn editor_history(mut s: State, redo: bool) -> bool {
     let rev = s.doc.textdoc.rev()
     let res = if redo { s.doc.textdoc.apply(rev, .Redo) } else { s.doc.textdoc.apply(rev, .Undo) }
@@ -516,7 +637,7 @@ fn ed_handle_key(mut s: State, key: ui.KeyIn, mods: ui.Mods) {
         return
     }
     match key {
-        .Char { ch } => { let _ = editor_replace(mut s, std.text.from_scalar(ch)) }
+        .Char { ch } => { editor_type_text(mut s, std.text.from_scalar(ch)) }
         .Space => { let _ = editor_replace(mut s, " ") }
         .Tab => { let _ = editor_replace(mut s, "  ") }
         .Enter => { let _ = editor_replace(mut s, "\n") }
@@ -994,7 +1115,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
             s.editor.pressed = false
         }
         .EditorText(text) => {
-            let _ = editor_replace(mut s, move text)
+            editor_type_text(mut s, move text)
             s.editor.focused = true
         }
         .EditorKey { key, mods } => {
@@ -1255,6 +1376,89 @@ test "typing text replaces the selection, marks dirty and supports undo/redo" {
     assert s.doc.textdoc.text() == "hola"
     let _ = app_on(mut s, Msg.EditorKey { key: .Char { ch: 'y' }, mods: ui.Mods { cmd: true } }, ui.Cmds.new<Msg>())
     assert s.doc.textdoc.text() == "adios"
+}
+
+priv fn test_type_char(mut s: State, ch: u32) {
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Char { ch }, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+}
+
+test "typing dollar auto-closes inline math and skips its closing dollar" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    test_type_char(mut s, 36u32)
+    assert s.doc.textdoc.text() == r"$$"
+    assert s.editor.selection.caret == 1u64
+    test_type_char(mut s, 120u32)
+    assert s.doc.textdoc.text() == r"$x$"
+    assert s.editor.selection.caret == 2u64
+    // Typing the closing dollar moves past the auto-inserted one instead of duplicating it.
+    test_type_char(mut s, 36u32)
+    assert s.doc.textdoc.text() == r"$x$"
+    assert s.editor.selection.caret == 3u64
+    // A further dollar right after starts a new pair.
+    test_type_char(mut s, 36u32)
+    assert s.doc.textdoc.text() == r"$x$$$"
+    assert s.editor.selection.caret == 4u64
+}
+
+test "typing double dollar expands an empty inline pair into display math" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    test_type_char(mut s, 36u32)
+    test_type_char(mut s, 36u32)
+    assert s.doc.textdoc.text() == r"$$$$"
+    assert s.editor.selection.caret == 2u64
+    test_type_char(mut s, 120u32)
+    assert s.doc.textdoc.text() == r"$$x$$"
+    assert s.editor.selection.caret == 3u64
+    // Two closing dollars step over the two auto-inserted closing dollars.
+    test_type_char(mut s, 36u32)
+    assert s.doc.textdoc.text() == r"$$x$$"
+    assert s.editor.selection.caret == 4u64
+    test_type_char(mut s, 36u32)
+    assert s.doc.textdoc.text() == r"$$x$$"
+    assert s.editor.selection.caret == 5u64
+    test_type_char(mut s, 121u32)
+    assert s.doc.textdoc.text() == r"$$x$$y"
+    assert s.editor.selection.caret == 6u64
+}
+
+test "backslash paren and bracket auto-close math delimiters" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    test_type_char(mut s, 92u32)
+    assert s.doc.textdoc.text() == "\\"
+    test_type_char(mut s, 40u32)
+    assert s.doc.textdoc.text() == r"\(\)"
+    assert s.editor.selection.caret == 2u64
+    test_type_char(mut s, 120u32)
+    assert s.doc.textdoc.text() == r"\(x\)"
+    assert s.editor.selection.caret == 3u64
+
+    let .Some(t) = new_state("") else { assert false; return }
+    t.screen = .Edit
+    test_type_char(mut t, 92u32)
+    test_type_char(mut t, 91u32)
+    assert t.doc.textdoc.text() == r"\[\]"
+    assert t.editor.selection.caret == 2u64
+    test_type_char(mut t, 121u32)
+    assert t.doc.textdoc.text() == r"\[y\]"
+    assert t.editor.selection.caret == 3u64
+}
+
+test "parenthesis after even backslashes is not treated as math delimiter" {
+    let .Some(s) = new_state(r"\\") else { assert false; return }
+    s.screen = .Edit
+    s.editor.selection = ui.doc.Selection { anchor: 2u64, caret: 2u64 }
+    test_type_char(mut s, 40u32)
+    assert s.doc.textdoc.text() == r"\\("
+    assert s.editor.selection.caret == 3u64
+    // Text chunks from IME/commit also auto-close complete delimiters.
+    let .Some(t) = new_state("") else { assert false; return }
+    t.screen = .Edit
+    let _ = app_on(mut t, Msg.EditorText("\\("), ui.Cmds.new<Msg>())
+    assert t.doc.textdoc.text() == r"\(\)"
+    assert t.editor.selection.caret == 2u64
 }
 
 test "enter, tab, backspace and delete edit the document around the caret" {

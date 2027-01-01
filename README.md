@@ -21,7 +21,10 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 
 - **Editor de código con resaltado LaTeX**: números de línea, resaltado de comandos, llaves,
   matemáticas y comentarios, ajuste de línea, selección con el ratón, portapapeles
-  (`Ctrl+C`/`X`/`V`/`A`) y deshacer/rehacer (`Ctrl+Z`/`Ctrl+Y`). El botón *Esquema* de la cabecera
+  (`Ctrl+C`/`X`/`V`/`A`) y deshacer/rehacer (`Ctrl+Z`/`Ctrl+Y`). Al escribir `$`, `$$`, `\(` o
+  `\[` se inserta automáticamente el cierre correspondiente (`$`, `$$`, `\)`, `\]`) con el cursor
+  en medio; teclear `$` salta el cierre insertado, y un segundo `$` sobre el par vacío lo convierte
+  en fórmula en bloque. El botón *Esquema* de la cabecera
   del editor despliega el índice de secciones; al hacer clic en una entrada, el cursor salta a esa
   línea y el editor se desplaza hasta mostrarla.
 - **Vista previa de fórmulas en vivo**: mientras editas dentro de una fórmula LaTeX (`$…$`,
@@ -91,7 +94,7 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 Desde la raíz del repositorio:
 
 ```powershell
-blood test                                   # 80 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 85 pruebas (incluye compilación real con TeX Live)
 blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
@@ -117,9 +120,9 @@ vista previa de fórmulas en vivo.
   06 Plantillas · 07 Motor · 08 Tema · 09 Idioma`.
 - **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
-  editor se desplaza para mantener visible el cursor. Si el cursor está dentro de una fórmula,
-  aparece una pestaña flotante con su prerrender; se oculta al salir de la fórmula, abrir el menú o
-  perder el foco del editor.
+  editor se desplaza para mantener visible el cursor. Escribir `$`, `$$`, `\(` o `\[` completa el
+  cierre automáticamente. Si el cursor está dentro de una fórmula, aparece una pestaña flotante
+  con su prerrender; se oculta al salir de la fórmula, abrir el menú o perder el foco del editor.
 - **Vista previa**: `−` y `+` cambian el zoom en pasos del 15 % (hasta 400 %); con más del 100 %
   puedes arrastrar la página horizontalmente o usar un gesto horizontal del trackpad; hacer clic en
   el porcentaje restablece el 100 % (ajuste al ancho). La calidad de rasterizado sube con el zoom.
@@ -199,8 +202,11 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 
 - **LaTeX code editor with syntax highlighting**: line numbers, highlighting for commands,
   braces, math and comments, soft wrap, mouse selection, clipboard (`Ctrl+C`/`X`/`V`/`A`) and
-  undo/redo (`Ctrl+Z`/`Ctrl+Y`). The *Outline* button in the editor header opens the section
-  outline; clicking an entry jumps to that line and scrolls the editor to reveal it.
+  undo/redo (`Ctrl+Z`/`Ctrl+Y`). Typing `$`, `$$`, `\(` or `\[` automatically inserts the matching
+  closer (`$`, `$$`, `\)`, `\]`) with the caret in between; typing `$` skips over the inserted
+  closer, and a second `$` on the empty pair turns it into display math. The *Outline* button in
+  the editor header opens the section outline; clicking an entry jumps to that line and scrolls
+  the editor to reveal it.
 - **Live formula preview**: while editing inside a LaTeX formula (`$…$`, `$$…$$`, `\(…\)`,
   `\[…\]` or environments such as `equation`, `align`, `gather`, `multline`, `eqnarray` or
   `displaymath`) a floating tab appears next to the formula with a prerender of how it will look.
@@ -247,7 +253,7 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 From the repository root:
 
 ```powershell
-blood test                                   # 80 tests (includes real TeX Live compilation)
+blood test                                   # 85 tests (includes real TeX Live compilation)
 blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
@@ -273,8 +279,9 @@ Open `examples/articulo.tex` from the home view, or run
   07 Engine · 08 Theme · 09 Language`.
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
-  caret visible. When the caret is inside a formula, a floating preview tab appears with its
-  prerender; it hides when leaving the formula, opening the menu or blurring the editor.
+  caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. When the caret is
+  inside a formula, a floating preview tab appears with its prerender; it hides when leaving the
+  formula, opening the menu or blurring the editor.
 - **Preview**: `−` and `+` change zoom in 15 % steps (up to 400 %); past 100 % you can drag the page
   horizontally or use a horizontal trackpad gesture; clicking the percentage resets to 100 % (fit
   to pane width). Raster resolution follows the zoom so text stays sharp. The *SyncTeX* button does

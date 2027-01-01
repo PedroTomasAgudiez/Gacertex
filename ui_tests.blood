@@ -137,6 +137,26 @@ test "window shortcuts still work while the code editor has focus" {
     assert !s.sheet_open
 }
 
+test "typing math delimiters in the editor auto-closes them through view input" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "a")
+    s.win_w = 1180.0
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    w.input_with(mut s, .Down { x: 45.0, y: 133.0 }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: 133.0 }, app_draw, app_on)
+    assert s.editor.focused
+    w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 36u32 }, mods: ui.Mods {} }, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.doc.textdoc.text() == r"$$a"
+    assert s.editor.selection.caret == 1u64
+    w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 36u32 }, mods: ui.Mods {} }, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.doc.textdoc.text() == r"$$$$a"
+    assert s.editor.selection.caret == 2u64
+}
+
 test "focused formula under the caret shows the floating formula tab below its row" {
     let .Some(s) = new_state("") else { assert false; return }
     install_doc(mut s, .None, "Sin título", "fila uno\nLa fórmula $$x^2 + 1 = 0$$ aquí\nfila tres")
