@@ -1,9 +1,17 @@
-# GacerTex
+<p align="center">
+  <img src="assets/gacertex.png" alt="GacerTex" width="112" height="112">
+</p>
 
-**Editor de LaTeX nativo para Windows, escrito en [Blood](https://github.com/anomalyco/blood).**
-**A native Windows LaTeX editor written in [Blood](https://github.com/anomalyco/blood).**
+<h1 align="center">GacerTex</h1>
 
-[Español](#español) · [English](#english)
+<p align="center">
+  <strong>Editor de LaTeX nativo para Windows, escrito en <a href="https://github.com/anomalyco/blood">Blood</a>.</strong><br>
+  <strong>A native Windows LaTeX editor written in <a href="https://github.com/anomalyco/blood">Blood</a>.</strong>
+</p>
+
+<p align="center">
+  <a href="#español">Español</a> · <a href="#english">English</a>
+</p>
 
 ![GacerTex workspace, paper theme](docs/screenshots/editor-light.png)
 
