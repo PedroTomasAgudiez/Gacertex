@@ -156,7 +156,7 @@ priv fn draw_recent_row(s: State, p: Palette, mut v: ui.View<Msg>, i: u64) {
     v.col_ix(i, ui.Box { w: .Fill, gap: 16.0, style: row_st }) { mut v =>
         v.on_click(.OpenRecent(i))
         v.row("row", ui.Box { w: .Fill, align: .Center, gap: 0.0 }) { mut v =>
-            // Index number sits under a hover-revealed thumbnail, like the reference project list.
+            // Index number sits under a hover-revealed thumbnail.
             v.stack("lead", ui.Box { w: .Fixed { pt: 156.0 }, h: .Fixed { pt: 86.0 } }) { mut v =>
                 v.col("numwrap", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
                     v.text("num", two_digits(i + 1u64), ink_style(mut v, mono(12.0), p.muted))

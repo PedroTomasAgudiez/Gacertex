@@ -1,8 +1,8 @@
 # GacerTex
 
 Native Windows LaTeX editor written in Blood (`package.blood` + `.blood` files). Editorial UI
-inspired by wearetwoo.com/menu: Inter Tight display type, paper/ink palettes, hairlines, a
-bottom sheet menu that peeks and expands on hover, and recent documents with hover thumbnails.
+with Inter Tight display type, paper/ink palettes, hairlines, a bottom sheet menu that peeks and
+expands on hover, and recent documents with hover thumbnails.
 
 ## Workflow
 

@@ -1,5 +1,5 @@
-/// GacerTex visual language: paper/ink palettes and type scale inspired by editorial grids
-/// (wearetwoo.com/menu): pure black and white, warm paper grey, hairlines, and Inter Tight.
+/// GacerTex visual language: paper/ink palettes and type scale (pure black and white, warm
+/// paper grey, hairlines, and Inter Tight).
 namespace gacertex
 
 @derive(Copy, Eq) pub enum ThemeKind { Paper, Ink }
@@ -153,7 +153,7 @@ pub fn mono(size: f32) -> ui.Font { ui.Font.sized(size, F_MONO) }
 @budget(max_heap_allocs: 0)
 pub fn mono_face(size: f32, face: u8) -> ui.Font { ui.Font.sized(size, face) }
 
-// ---- Type scale (points), mirroring the reference site's display-to-caption rhythm ----
+// ---- Type scale (points): editorial display-to-caption rhythm ----
 
 pub const TYPE_HERO: f32 = 60.0
 pub const TYPE_H1: f32 = 40.0

@@ -19,11 +19,11 @@
 
 ## Español
 
-GacerTex es un editor de LaTeX para Windows con una interfaz editorial inspirada en
-[wearetwoo.com/menu](https://wearetwoo.com/menu): tipografía Inter Tight muy ajustada, paleta de
-papel y tinta, líneas de 1 px, una hoja inferior negra que asoma 32 px y se despliega al pasar el
-ratón, y una lista de documentos recientes con miniaturas al hover. Todo el programa está escrito
-en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Electron ni webview.
+GacerTex es un editor de LaTeX para Windows con una interfaz editorial: tipografía Inter Tight
+muy ajustada, paleta de papel y tinta, líneas de 1 px, una hoja inferior negra que asoma 32 px y
+se despliega al pasar el ratón, y una lista de documentos recientes con miniaturas al hover. Todo
+el programa está escrito en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`),
+sin Electron ni webview.
 
 ### Funciones
 
@@ -210,18 +210,16 @@ documentos por carpeta).
 - Blood y `pkg/ui` se usan bajo su licencia MIT; las tipografías incluidas **Inter Tight** y
   **JetBrains Mono** siguen bajo SIL Open Font License 1.1 (licencias en `assets/fonts/`).
 - Icono de la aplicación: `\mathbb{G}` (AMS blackboard bold) sobre una ficha de papel.
-- Inspiración visual: [wearetwoo.com/menu](https://wearetwoo.com/menu).
 - Construido con [Blood](https://github.com/anomalyco/blood).
 
 ---
 
 ## English
 
-GacerTex is a LaTeX editor for Windows with an editorial interface inspired by
-[wearetwoo.com/menu](https://wearetwoo.com/menu): tightly tracked Inter Tight type, a paper-and-ink
-palette, 1 px hairlines, a black bottom sheet that peeks 32 px and grows on hover, and a recent
-documents list with hover thumbnails. The whole program is written in Blood and draws its window
-with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
+GacerTex is a LaTeX editor for Windows with an editorial interface: tightly tracked Inter Tight
+type, a paper-and-ink palette, 1 px hairlines, a black bottom sheet that peeks 32 px and grows on
+hover, and a recent documents list with hover thumbnails. The whole program is written in Blood
+and draws its window with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 
 ### Features
 
@@ -379,5 +377,4 @@ builds, diagnostics and preview with the editorial look. Planned next: multi-fil
 - Blood and `pkg/ui` are used under their MIT license; bundled fonts **Inter Tight** and
   **JetBrains Mono** remain under the SIL Open Font License 1.1 (licenses in `assets/fonts/`).
 - Application icon: `\mathbb{G}` (AMS blackboard bold) on a paper tile.
-- Visual inspiration: [wearetwoo.com/menu](https://wearetwoo.com/menu).
 - Built with [Blood](https://github.com/anomalyco/blood).
