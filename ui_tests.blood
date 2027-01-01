@@ -293,26 +293,101 @@ test "theme color customizer opens from Personalización and edits via view cont
     assert edited.accent != 0x2f5d8a
     let red = (edited.accent >> 16u32) & 255u32
     assert red > 170u32 && red < 210u32
-    // Switch to the Ink tab from the view; it changes the active theme.
+    // Applying another built-in theme updates the customizer to that palette.
+    let _ = app_on(mut s, Msg.ThemeApply(.Chalkboard), ui.Cmds.new<Msg>())
+    assert s.theme == .Chalkboard && s.theme_edit.hex == "#E2B54A"
+    w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
-    let tab_ink = cust.child("theme_top").child("tab_ink")
-    w.input_with(mut s, .Activate { id: tab_ink }, app_draw, app_on)
-    assert s.theme is .Ink && s.theme_edit.theme is .Ink
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
-    // Edit Ink accent via a hex message, then reset it from the view chip.
+    // Edit Chalkboard accent, then reset it from the view chip.
     let _ = app_on(mut s, Msg.ThemeHex("1188FF"), ui.Cmds.new<Msg>())
-    assert ThemeCustom.is_custom(s.theme_custom, .Ink)
+    assert ThemeCustom.is_custom(s.theme_custom, .Chalkboard)
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     let reset = cust.child("theme_top").child("reset")
     w.input_with(mut s, .Activate { id: reset }, app_draw, app_on)
-    assert !ThemeCustom.is_custom(s.theme_custom, .Ink)
+    assert !ThemeCustom.is_custom(s.theme_custom, .Chalkboard)
     assert ThemeCustom.is_custom(s.theme_custom, .Paper)
     // The Back chip returns to Personalización.
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     let back = cust.child("theme_top").child("back")
     w.input_with(mut s, .Activate { id: back }, app_draw, app_on)
     assert s.sheet_view is .Customize && s.sheet_open
+}
+
+test "theme gallery applies built-in presets and saves, reapplies and deletes a custom theme" {
+    let .Some(s) = new_state("") else { assert false; return }
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let sheet_id = ui.key("root").child("sheet_anchor").child("sheet")
+    let peek = sheet_id.child("peek")
+    let rows = sheet_id.child("open").child("sheet_scroll").child("sheet_rows")
+    w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
+    s.reveal = MENU_ROWS
+    let step_i: u64 = 0
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 100000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(8u64) }, app_draw, app_on)
+    s.reveal = CUSTOMIZE_ROWS
+    let step_j: u64 = 0
+    while step_j < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 700000000u64 + step_j * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_j += 1u64
+    }
+    // Personalización row 1 opens the theme gallery.
+    w.input_with(mut s, .Activate { id: rows.index(1u64) }, app_draw, app_on)
+    assert s.sheet_view is .Themes && s.sheet_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let gallery = rows.child("theme_gallery")
+    let builtins = gallery.child("theme_builtins")
+    assert (w.rect_of(builtins) ?? ui.Rect.zero()).w > 800.0
+    // Built-in index 4 is Blueprint; clicking it applies it live and keeps the gallery open.
+    w.input_with(mut s, .Activate { id: builtins.index(4u64) }, app_draw, app_on)
+    assert s.theme == .Blueprint && s.active_saved is .None
+    assert active_theme_palette(s).bg == ui.Color.from_rgb(ThemeColors.defaults(.Blueprint).bg, 1.0)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    // Save the current theme (Blueprint) under a new name.
+    let save_chip = gallery.child("gallery_top").child("save_theme")
+    w.input_with(mut s, .Activate { id: save_chip }, app_draw, app_on)
+    assert s.sheet_view is .SaveTheme && s.theme_save.name == t(s.lang, .ThemeSaveDefaultName)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let form = rows.child("theme_save_form")
+    let name_field = form.child("name_row").child("theme_name")
+    let nr = w.rect_of(name_field) ?? ui.Rect.zero()
+    assert nr.w > 150.0 && nr.h > 20.0
+    w.input_with(mut s, .Focus { id: name_field }, app_draw, app_on)
+    w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'a' }, mods: ui.Mods { cmd: true } }, app_draw, app_on)
+    for ch in [78u32, 111u32, 99u32, 104u32, 101u32, 65u32, 122u32, 117u32, 108u32] {
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch }, mods: ui.Mods {} }, app_draw, app_on)
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.theme_save.name == "NocheAzul"
+    let confirm = form.child("save_actions").child("confirm")
+    w.input_with(mut s, .Activate { id: confirm }, app_draw, app_on)
+    assert s.saved_themes.len() == 1u64 && s.saved_themes[0].name == "NocheAzul"
+    assert s.active_saved is .Some("NocheAzul")
+    assert s.sheet_view is .Themes
+    assert s.toast == t(s.lang, .ThemeSavedToast)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    // Back in the gallery: apply Paper, then reapply the saved theme from its row.
+    w.input_with(mut s, .Activate { id: builtins.index(0u64) }, app_draw, app_on)
+    assert s.theme == .Paper && s.active_saved is .None
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let saved_row = gallery.child("saved_list").index(0u64)
+    w.input_with(mut s, .Activate { id: saved_row.child("apply") }, app_draw, app_on)
+    assert s.active_saved is .Some("NocheAzul")
+    assert active_theme_palette(s).bg == ui.Color.from_rgb(ThemeColors.defaults(.Blueprint).bg, 1.0)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    // Deleting the saved theme removes it and returns to the underlying built-in (Paper).
+    w.input_with(mut s, .Activate { id: saved_row.child("delete") }, app_draw, app_on)
+    assert s.saved_themes.len() == 0u64
+    assert s.active_saved is .None
+    assert s.theme == .Paper
+    assert s.sheet_view is .Themes
 }
 
 test "Ctrl+Enter on an unsaved document routes to Compile and requests save" {

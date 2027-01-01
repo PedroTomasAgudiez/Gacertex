@@ -1,4 +1,5 @@
-/// Custom theme color model: role selection, hex codec and per-theme persistence helpers.
+/// Custom theme color model: built-in palettes, role selection, hex codec, saved themes and
+/// per-theme persistence helpers.
 namespace gacertex
 
 /// User-facing palette roles that can be chosen freely in the theme customizer.
@@ -6,6 +7,8 @@ namespace gacertex
 
 pub const COLOR_ROLES: [ColorRole; 8] = [.Bg, .Paper, .Ink, .Muted, .Hairline, .MenuBg, .MenuFg, .Accent]
 pub const COLOR_ROLE_COUNT: u64 = 8u64
+pub const SAVED_THEME_LIMIT: u64 = 16u64
+pub const THEME_NAME_MAX_CHARS: u64 = 32u64
 
 /// RGB colors (`0xRRGGBB`) that define a theme; the remaining palette shades are derived.
 @derive(Copy, Eq) pub struct ThemeColors {
@@ -19,14 +22,39 @@ pub const COLOR_ROLE_COUNT: u64 = 8u64
     pub accent: u32
 }
 
-/// Optional user palettes per theme mode (`.None` keeps the built-in editorial palette).
+/// A named user palette saved from the theme customizer.
+pub struct SavedTheme {
+    pub name: str
+    pub colors: ThemeColors
+}
+
+pub fn SavedTheme.duplicate(st: SavedTheme) -> SavedTheme {
+    SavedTheme { name: st.name.clone(), colors: st.colors }
+}
+
+pub fn saved_themes_duplicate(list: Vec<SavedTheme>) -> Vec<SavedTheme> {
+    let out: Vec<SavedTheme> = []
+    for st in list {
+        out.push(SavedTheme.duplicate(st))
+    }
+    out
+}
+
+/// Optional user palettes per built-in theme mode (`.None` keeps the built-in editorial palette).
 @derive(Eq) pub struct ThemeCustom {
     pub paper: Option<ThemeColors> = .None
     pub ink: Option<ThemeColors> = .None
+    pub manuscript: Option<ThemeColors> = .None
+    pub chalkboard: Option<ThemeColors> = .None
+    pub blueprint: Option<ThemeColors> = .None
+    pub cafe: Option<ThemeColors> = .None
 }
 
 pub fn ThemeCustom.duplicate(c: ThemeCustom) -> ThemeCustom {
-    ThemeCustom { paper: c.paper, ink: c.ink }
+    ThemeCustom {
+        paper: c.paper, ink: c.ink, manuscript: c.manuscript,
+        chalkboard: c.chalkboard, blueprint: c.blueprint, cafe: c.cafe,
+    }
 }
 
 pub fn ColorRole.code(role: ColorRole) -> str {
@@ -64,6 +92,50 @@ pub fn ThemeColors.defaults(kind: ThemeKind) -> ThemeColors {
             menu_fg: 0x000000
             accent: 0x8fb8ea
         },
+        // Warm ivory paper and sepia ink for long-form manuscripts.
+        .Manuscript => ThemeColors {
+            bg: 0xefe7d7
+            paper: 0xfbf6ea
+            ink: 0x2b2118
+            muted: 0x7a6857
+            hairline: 0xdccfba
+            menu_bg: 0x241c16
+            menu_fg: 0xf8efe0
+            accent: 0xa3462b
+        },
+        // Deep green chalkboard with chalk-white text and a chalk-yellow accent for formulas.
+        .Chalkboard => ThemeColors {
+            bg: 0x0d1714
+            paper: 0x12201b
+            ink: 0xe8f0e5
+            muted: 0x96ab9c
+            hairline: 0x263b33
+            menu_bg: 0xd6e2d3
+            menu_fg: 0x0e1c17
+            accent: 0xe2b54a
+        },
+        // Cool technical-paper blue with navy ink and cobalt accent for structured papers.
+        .Blueprint => ThemeColors {
+            bg: 0xe5edf4
+            paper: 0xf7fafd
+            ink: 0x152b3f
+            muted: 0x5b7388
+            hairline: 0xc7d7e5
+            menu_bg: 0x12314b
+            menu_fg: 0xeef6fc
+            accent: 0x1e6fb5
+        },
+        // Espresso-dark reading room with parchment ink and a warm amber accent.
+        .Cafe => ThemeColors {
+            bg: 0x17120f
+            paper: 0x211a15
+            ink: 0xf1e4d1
+            muted: 0xb09b84
+            hairline: 0x3a2d24
+            menu_bg: 0xe8d8c2
+            menu_fg: 0x1d1510
+            accent: 0xe0a35a
+        },
     }
 }
 
@@ -96,28 +168,42 @@ pub fn ThemeColors.with_role(c: ThemeColors, role: ColorRole, rgb_in: u32) -> Th
     out
 }
 
-pub fn ThemeCustom.colors(c: ThemeCustom, kind: ThemeKind) -> ThemeColors {
+/// Average perceptual brightness (0..255) of an sRGB triple.
+@budget(max_heap_allocs: 0)
+pub fn rgb_luma(rgb: u32) -> u32 {
+    let r = (rgb >> 16u32) & 255u32
+    let g = (rgb >> 8u32) & 255u32
+    let b = rgb & 255u32
+    (r * 299u32 + g * 587u32 + b * 114u32) / 1000u32
+}
+
+pub fn rgb_is_dark(rgb: u32) -> bool {
+    rgb_luma(rgb) < 128u32
+}
+
+pub fn ThemeCustom.override_for(c: ThemeCustom, kind: ThemeKind) -> Option<ThemeColors> {
     match kind {
-        .Paper => match c.paper {
-            .Some(v) => v,
-            .None => ThemeColors.defaults(.Paper),
-        },
-        .Ink => match c.ink {
-            .Some(v) => v,
-            .None => ThemeColors.defaults(.Ink),
-        },
+        .Paper => c.paper,
+        .Ink => c.ink,
+        .Manuscript => c.manuscript,
+        .Chalkboard => c.chalkboard,
+        .Blueprint => c.blueprint,
+        .Cafe => c.cafe,
+    }
+}
+
+pub fn ThemeCustom.colors(c: ThemeCustom, kind: ThemeKind) -> ThemeColors {
+    match ThemeCustom.override_for(c, kind) {
+        .Some(v) => v,
+        .None => ThemeColors.defaults(kind),
     }
 }
 
 pub fn ThemeCustom.is_custom(c: ThemeCustom, kind: ThemeKind) -> bool {
-    match kind {
-        .Paper => c.paper is .Some(_),
-        .Ink => c.ink is .Some(_),
+    match ThemeCustom.override_for(c, kind) {
+        .Some(_) => true,
+        .None => false,
     }
-}
-
-pub fn ThemeCustom.any(c: ThemeCustom) -> bool {
-    c.paper is .Some(_) || c.ink is .Some(_)
 }
 
 pub fn ThemeCustom.with_colors(c: ThemeCustom, kind: ThemeKind, colors: ThemeColors) -> ThemeCustom {
@@ -125,6 +211,10 @@ pub fn ThemeCustom.with_colors(c: ThemeCustom, kind: ThemeKind, colors: ThemeCol
     match kind {
         .Paper => out.paper = .Some(colors)
         .Ink => out.ink = .Some(colors)
+        .Manuscript => out.manuscript = .Some(colors)
+        .Chalkboard => out.chalkboard = .Some(colors)
+        .Blueprint => out.blueprint = .Some(colors)
+        .Cafe => out.cafe = .Some(colors)
     }
     out
 }
@@ -134,6 +224,10 @@ pub fn ThemeCustom.reset(c: ThemeCustom, kind: ThemeKind) -> ThemeCustom {
     match kind {
         .Paper => out.paper = .None
         .Ink => out.ink = .None
+        .Manuscript => out.manuscript = .None
+        .Chalkboard => out.chalkboard = .None
+        .Blueprint => out.blueprint = .None
+        .Cafe => out.cafe = .None
     }
     out
 }
@@ -222,6 +316,22 @@ pub fn theme_colors_decode(raw: str) -> Option<ThemeColors> {
     })
 }
 
+/// Trims a theme name to one line, collapsing control characters to spaces and capping its length.
+pub fn sanitize_theme_name(raw: str) -> str {
+    let flat = raw.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim()
+    let out = ""
+    let pos: u64 = 0
+    let count: u64 = 0
+    while pos < flat.len() && count < THEME_NAME_MAX_CHARS {
+        let step = utf8_len(flat.byte(pos))
+        let end = std.num.min<u64>(flat.len(), pos + step)
+        out.push(flat[pos..end])
+        pos = end
+        count += 1u64
+    }
+    out.trim()
+}
+
 test "hex colors format and parse long and short forms" {
     assert rgb_to_hex(0x2f5d8a) == "#2F5D8A"
     assert rgb_to_hex(0x000000) == "#000000"
@@ -236,15 +346,32 @@ test "hex colors format and parse long and short forms" {
     assert parse_hex_color("#1234567") is .None
 }
 
-test "theme colors keep paper and ink defaults and edit roles" {
+test "theme defaults cover six built-in presets and new ones suit light and dark modes" {
     let paper = ThemeColors.defaults(.Paper)
     let ink = ThemeColors.defaults(.Ink)
     assert paper.bg == 0xf4f4f4 && paper.menu_bg == 0x000000 && paper.accent == 0x2f5d8a
     assert ink.bg == 0x0a0a0a && ink.ink == 0xf4f4f4 && ink.menu_bg == 0xd0d0d0
+    let man = ThemeColors.defaults(.Manuscript)
+    let chalk = ThemeColors.defaults(.Chalkboard)
+    let plan = ThemeColors.defaults(.Blueprint)
+    let cafe = ThemeColors.defaults(.Cafe)
+    assert !rgb_is_dark(man.bg) && rgb_is_dark(man.ink)
+    assert rgb_is_dark(chalk.bg) && !rgb_is_dark(chalk.ink)
+    assert !rgb_is_dark(plan.bg) && rgb_is_dark(plan.ink)
+    assert rgb_is_dark(cafe.bg) && !rgb_is_dark(cafe.ink)
+    // No two presets share a background, and menus keep strong light/dark contrast.
+    let bgs: [u32; 6] = [paper.bg, ink.bg, man.bg, chalk.bg, plan.bg, cafe.bg]
+    for i in 0..6u64 {
+        for j in 0..6u64 {
+            if i != j { assert bgs[i] != bgs[j] }
+        }
+    }
+    for c in [paper, ink, man, chalk, plan, cafe] {
+        assert rgb_is_dark(c.menu_bg) != rgb_is_dark(c.menu_fg)
+    }
     let edited = ThemeColors.with_role(paper, .Accent, 0xff8800)
     assert ThemeColors.role(edited, .Accent) == 0xff8800
     assert edited.bg == paper.bg && edited.hairline == paper.hairline
-    // Out-of-range high bits are masked out.
     let masked = ThemeColors.with_role(paper, .Bg, 0xff123456)
     assert masked.bg == 0x123456
 }
@@ -256,17 +383,21 @@ test "custom palettes apply per theme and derive companion colors" {
     assert ThemeCustom.is_custom(custom, .Paper)
     assert !ThemeCustom.is_custom(custom, .Ink)
     assert ThemeCustom.colors(custom, .Ink) == ThemeColors.defaults(.Ink)
-    assert ThemeCustom.any(custom)
     let p = palette_for(.Paper, custom)
     assert p.bg == ui.Color.from_rgb(0x101820, 1.0)
     assert p.ink == ui.Color.from_rgb(0xf0ead8, 1.0)
     assert p.syn_math == ui.Color.from_rgb(base.accent, 1.0)
-    // Defaults when uncustomized keep the original built-in palette.
     assert palette_for(.Paper, ThemeCustom {}).bg == palette(.Paper).bg
     assert palette_for(.Paper, ThemeCustom {}).ink == palette(.Paper).ink
     let reset = ThemeCustom.reset(custom, .Paper)
-    assert !ThemeCustom.any(reset)
+    assert !ThemeCustom.is_custom(reset, .Paper)
     assert palette_for(.Paper, reset).bg == palette(.Paper).bg
+    // Every new preset can be customized independently.
+    let chalk = ThemeCustom.with_colors(ThemeCustom {}, .Chalkboard, ThemeColors.with_role(ThemeColors.defaults(.Chalkboard), .Accent, 0xff0000))
+    assert ThemeCustom.is_custom(chalk, .Chalkboard) && !ThemeCustom.is_custom(chalk, .Cafe)
+    let p2 = palette_for(.Chalkboard, chalk)
+    assert p2.syn_math == ui.Color.from_rgb(0xff0000, 1.0)
+    assert p2.bg == ui.Color.from_rgb(ThemeColors.defaults(.Chalkboard).bg, 1.0)
 }
 
 test "theme colors encode and decode round trip" {
@@ -279,4 +410,17 @@ test "theme colors encode and decode round trip" {
     assert theme_colors_decode("#fff") is .None
     assert theme_colors_decode("#ffffff,#ffffff") is .None
     assert theme_colors_decode(text.replace(",", ";")) is .None
+}
+
+test "theme names are trimmed to a single line and capped" {
+    assert sanitize_theme_name("  Mi tema  ") == "Mi tema"
+    assert sanitize_theme_name("A\tB\nC") == "A B C"
+    assert sanitize_theme_name("   ") == ""
+    let long = "abcdefghijklmnopqrstuvwxyz0123456789"
+    assert sanitize_theme_name(long).len() == THEME_NAME_MAX_CHARS
+    let accents = ""
+    let expected = ""
+    for i in 0..40u64 { accents.push("ñ") }
+    for i in 0..32u64 { expected.push("ñ") }
+    assert sanitize_theme_name(accents) == expected
 }

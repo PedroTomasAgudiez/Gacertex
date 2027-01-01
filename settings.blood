@@ -9,23 +9,39 @@ pub struct Prefs {
     pub engine: Engine = Engine.LatexmkPdf
     pub menu_pos: MenuPos = MenuPos.Bottom
     pub theme_custom: ThemeCustom = ThemeCustom {}
+    pub saved_themes: Vec<SavedTheme> = []
+    pub active_saved: Option<str> = .None
+    pub saved_working: Option<ThemeColors> = .None
     pub recent: Vec<str> = []
 }
 
 pub fn Prefs.new() -> Prefs { Prefs {} }
 
-/// Line-based settings file: `key=value`, one `recent=<path>` row per recent document.
+/// Line-based settings file: `key=value`, one `recent=<path>` row per recent document,
+/// `colors_<theme>=#RRGGBB,...` custom palettes, `saved=<name>\t<colors>` user themes and
+/// `active_theme` / `active_colors` when a saved theme is active.
 pub fn prefs_encode(p: Prefs) -> str {
     let out = ""
     out.push("lang=${p.lang.code()}\n")
     out.push("theme=${p.theme.code()}\n")
     out.push("engine=${p.engine.code()}\n")
     out.push("menu=${MenuPos.code(p.menu_pos)}\n")
-    if p.theme_custom.paper is .Some(c) {
-        out.push("colors_paper=${ThemeColors.encode(c)}\n")
+    for kind in THEME_KINDS {
+        if ThemeCustom.override_for(p.theme_custom, kind) is .Some(c) {
+            out.push("colors_${ThemeKind.code(kind)}=${ThemeColors.encode(c)}\n")
+        }
     }
-    if p.theme_custom.ink is .Some(c) {
-        out.push("colors_ink=${ThemeColors.encode(c)}\n")
+    for st in p.saved_themes {
+        out.push("saved=${st.name}")
+        out.push("\t")
+        out.push(ThemeColors.encode(st.colors))
+        out.push("\n")
+    }
+    if p.active_saved is .Some(name) {
+        out.push("active_theme=$name\n")
+        if p.saved_working is .Some(c) {
+            out.push("active_colors=${ThemeColors.encode(c)}\n")
+        }
     }
     for path in p.recent {
         out.push("recent=$path\n")
@@ -36,6 +52,9 @@ pub fn prefs_encode(p: Prefs) -> str {
 pub fn prefs_decode(text: str) -> Prefs {
     let p = Prefs {}
     let recents: Vec<str> = []
+    let active_name = ""
+    let active_working: Option<ThemeColors> = .None
+    let active_original: Option<ThemeColors> = .None
     for raw in text.split("\n") {
         let line = raw.trim()
         if line.len() == 0u64 || line.starts_with("#") { continue }
@@ -50,16 +69,39 @@ pub fn prefs_decode(text: str) -> Prefs {
             p.engine = Engine.from_code(value)
         } else if key == "menu" {
             p.menu_pos = MenuPos.from_code(value)
-        } else if key == "colors_paper" {
-            if theme_colors_decode(value) is .Some(c) {
-                p.theme_custom = ThemeCustom.with_colors(p.theme_custom, ThemeKind.Paper, c)
+        } else if key.starts_with("colors_") {
+            let code = key[7u64..key.len()]
+            if ThemeKind.from_code_opt(code) is .Some(kind) {
+                if theme_colors_decode(value) is .Some(c) {
+                    p.theme_custom = ThemeCustom.with_colors(p.theme_custom, kind, c)
+                }
             }
-        } else if key == "colors_ink" {
+        } else if key == "saved" {
+            let tab = try { std.text.find(value, "\t")? } catch { std.NotFound { .. } => continue }
+            let name = sanitize_theme_name(value[0..tab])
+            if name.len() == 0u64 { continue }
+            if theme_colors_decode(value[(tab + 1u64)..value.len()]) is .Some(c) {
+                if p.saved_themes.len() < SAVED_THEME_LIMIT {
+                    p.saved_themes.push(SavedTheme { name, colors: c })
+                }
+            }
+        } else if key == "active_theme" {
+            active_name = value.clone()
+        } else if key == "active_colors" {
             if theme_colors_decode(value) is .Some(c) {
-                p.theme_custom = ThemeCustom.with_colors(p.theme_custom, ThemeKind.Ink, c)
+                active_working = .Some(c)
             }
         } else if key == "recent" && value.len() > 0u64 {
             recents.push(value.clone())
+        }
+    }
+    if active_name.len() > 0u64 {
+        for st in p.saved_themes {
+            if st.name == active_name { active_original = .Some(st.colors) }
+        }
+        if active_original is .Some(orig) {
+            p.active_saved = .Some(active_name)
+            p.saved_working = .Some(active_working ?? orig)
         }
     }
     // `prefs_add_recent` puts each path at the front, so insert the file's rows back to front.
@@ -125,10 +167,12 @@ pub fn templates_dir() -> Option<str> needs { std.sys.Env } {
 }
 
 test "prefs round trip keeps order and language" {
-    let p = Prefs { lang: .En, theme: .Ink, engine: .LatexmkLualatex }
+    let p = Prefs { lang: .En, theme: .Blueprint, engine: .LatexmkLualatex }
     p.menu_pos = .Left
     let paper_colors = ThemeColors.with_role(ThemeColors.defaults(.Paper), .Accent, 0xcc3366)
     p.theme_custom = ThemeCustom.with_colors(p.theme_custom, .Paper, paper_colors)
+    let chalk_colors = ThemeColors.with_role(ThemeColors.defaults(.Chalkboard), .Accent, 0xffaa00)
+    p.theme_custom = ThemeCustom.with_colors(p.theme_custom, .Chalkboard, chalk_colors)
     prefs_add_recent(mut p, "C:\\docs\\uno.tex")
     prefs_add_recent(mut p, "C:\\docs\\dos.tex")
     prefs_add_recent(mut p, "c:\\DOCS\\UNO.TEX")
@@ -136,15 +180,43 @@ test "prefs round trip keeps order and language" {
     assert p.recent[0] == "c:\\DOCS\\UNO.TEX"
     let again = prefs_decode(prefs_encode(p))
     assert again.lang == Lang.En
-    assert again.theme == ThemeKind.Ink
+    assert again.theme == ThemeKind.Blueprint
     assert again.engine == Engine.LatexmkLualatex
     assert again.menu_pos is .Left
     assert again.theme_custom.is_custom(.Paper)
     assert !again.theme_custom.is_custom(.Ink)
+    assert again.theme_custom.is_custom(.Chalkboard)
     assert ThemeCustom.colors(again.theme_custom, .Paper).accent == 0xcc3366
+    assert ThemeCustom.colors(again.theme_custom, .Chalkboard).accent == 0xffaa00
     assert again.recent.len() == 2u64
     assert again.recent[0] == "c:\\DOCS\\UNO.TEX"
     assert again.recent[1] == "C:\\docs\\dos.tex"
+}
+
+test "saved themes and the active saved theme round trip through prefs" {
+    let p = Prefs { theme: .Manuscript }
+    let cafe = ThemeColors.with_role(ThemeColors.defaults(.Cafe), .Accent, 0x12abef)
+    let working = ThemeColors.with_role(cafe, .Bg, 0x202020)
+    p.saved_themes.push(SavedTheme { name: "Noche azul", colors: cafe })
+    p.saved_themes.push(SavedTheme { name: "Café doble", colors: ThemeColors.defaults(.Cafe) })
+    p.active_saved = .Some("Noche azul")
+    p.saved_working = .Some(working)
+    let text = prefs_encode(p)
+    assert text.contains("saved=Noche azul\t")
+    assert text.contains("active_theme=Noche azul\n")
+    assert text.contains("active_colors=")
+    let again = prefs_decode(text)
+    assert again.saved_themes.len() == 2u64
+    assert again.saved_themes[0].name == "Noche azul"
+    assert again.saved_themes[0].colors == cafe
+    assert again.saved_themes[1].name == "Café doble"
+    assert again.active_saved is .Some("Noche azul")
+    let .Some(sw) = again.saved_working else { assert false; return }
+    assert sw == working
+    // Active name pointing at a missing theme falls back to the built-in theme.
+    let missing = prefs_decode("active_theme=No existe\nactive_colors=#fff\n")
+    assert missing.active_saved is .None
+    assert missing.saved_working is .None
 }
 
 test "prefs decode tolerates junk lines and comments" {
@@ -175,15 +247,18 @@ test "empty prefs fall back to Spanish paper and latexmk pdf" {
     assert p.theme == ThemeKind.Paper
     assert p.engine == Engine.LatexmkPdf
     assert p.menu_pos is .Bottom
-    assert !p.theme_custom.any()
+    assert !p.theme_custom.is_custom(.Paper) && !p.theme_custom.is_custom(.Ink)
     assert p.recent.len() == 0u64
     assert prefs_decode("menu=top\n").menu_pos is .Top
     assert prefs_decode("menu=left\n").menu_pos is .Left
     assert prefs_decode("menu=bottom\n").menu_pos is .Bottom
     assert prefs_decode("menu=junk\n").menu_pos is .Bottom
+    assert prefs_decode("theme=chalkboard\n").theme == ThemeKind.Chalkboard
+    assert prefs_decode("theme=blueprint\n").theme == ThemeKind.Blueprint
     // Invalid custom color rows are ignored without breaking the other preferences.
-    let bad = prefs_decode("colors_paper=#fff\ncolors_ink=#112233\n")
-    assert !bad.theme_custom.any()
+    let bad = prefs_decode("colors_paper=#fff\ncolors_ink=#112233\nsaved=sin color\n")
+    assert !bad.theme_custom.is_custom(.Paper) && !bad.theme_custom.is_custom(.Ink)
+    assert bad.saved_themes.len() == 0u64
     let good = prefs_encode(Prefs { theme_custom: ThemeCustom.with_colors(ThemeCustom {}, .Ink, ThemeColors.defaults(.Ink)) })
     assert good.contains("colors_ink=")
     assert !good.contains("colors_paper=")

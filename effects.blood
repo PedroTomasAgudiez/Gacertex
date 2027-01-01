@@ -71,7 +71,10 @@ pub fn load_prefs(mut s: State) needs { std.sys.Fs, std.sys.Env } {
         s.theme = p.theme
         s.engine = p.engine
         s.menu_pos = p.menu_pos
-        s.theme_custom = p.theme_custom
+        s.theme_custom = p.theme_custom.duplicate()
+        s.saved_themes = move p.saved_themes
+        s.active_saved = move p.active_saved
+        s.saved_working = p.saved_working
         s.recent = move p.recent
     }
 }
@@ -80,7 +83,11 @@ pub fn save_prefs(s: State) needs { std.sys.Fs, std.sys.Env } {
     let .Some(path) = settings_path() else { return }
     let prefs = Prefs {
         lang: s.lang, theme: s.theme, engine: s.engine, menu_pos: s.menu_pos,
-        theme_custom: s.theme_custom.duplicate(), recent: s.recent.clone()
+        theme_custom: s.theme_custom.duplicate(),
+        saved_themes: saved_themes_duplicate(s.saved_themes),
+        active_saved: s.active_saved.clone(),
+        saved_working: s.saved_working,
+        recent: s.recent.clone()
     }
     let dir = dir_label(path)
     if dir != "" {
@@ -501,10 +508,11 @@ pub fn run_effects(mut s: State, mut sh: ui.Window, now_ns: u64) -> bool needs {
     }
     for id in s.formula_garbage { sh.release_image(id) }
     s.formula_garbage = []
-    if s.applied_theme != s.theme {
-        let native_theme = if s.theme is .Ink { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    let dark = active_theme_is_dark(s)
+    if s.applied_dark != dark {
+        let native_theme = if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
         let _ = sh.set_theme(native_theme)
-        s.applied_theme = s.theme
+        s.applied_dark = dark
         changed = true
     }
     if s.want_prefs_save {

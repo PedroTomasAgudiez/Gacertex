@@ -94,7 +94,8 @@ priv fn draw_header(s: State, p: Palette, mut v: ui.View<Msg>) {
                 action_button(mut v, p, "typeset_btn", t(s.lang, .Typeset), .Compile)
             } else {
                 ghost_chip(mut v, p, "lang_chip", s.lang.label(), .ToggleLang)
-                ghost_chip(mut v, p, "theme_chip", theme_label(s.lang, s.theme), .ToggleTheme)
+                let theme_chip_label = active_theme_label(s)
+                ghost_chip(mut v, p, "theme_chip", theme_chip_label, .ToggleTheme)
             }
         }
         v.rect("header_line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: hair })
@@ -290,6 +291,22 @@ priv fn draw_rail_peek(s: State, p: Palette, mut v: ui.View<Msg>, ww: f32) {
     v.on_click(.MenuToggle)
 }
 
+/// Name of the active theme (saved name, with `*` when it has working edits, or the built-in label).
+priv fn active_theme_label(s: State) -> str {
+    match s.active_saved {
+        .Some(name) => if active_saved_modified(s) { "${name} *" } else { name.clone() },
+        .None => theme_label(s.lang, s.theme),
+    }
+}
+
+priv fn sheet_error_color(p: Palette) -> ui.Color {
+    if ui.linear_to_srgb_u8(p.inverse_bg.r) < 128u8 {
+        ui.Color.from_rgb(0xff9a82, 1.0)
+    } else {
+        ui.Color.from_rgb(0x9b2c1f, 1.0)
+    }
+}
+
 priv fn menu_pos_label(lang: Lang, pos: MenuPos) -> str {
     match pos {
         .Bottom => t(lang, .MenuPosBottom),
@@ -315,9 +332,10 @@ priv fn menu_title(s: State, act: MenuAction) -> str {
         .ExportPdf => t(s.lang, .ExportPdf)
         .Templates => t(s.lang, .Templates)
         .CycleEngine => t(s.lang, .Engine)
-        .ToggleTheme => t(s.lang, .Theme)
         .ToggleLang => t(s.lang, .Language)
         .Customize => t(s.lang, .Customize)
+        .Themes => t(s.lang, .ThemesTitle)
+        .SaveTheme => t(s.lang, .ThemeSaveTitle)
         .ThemeColors => t(s.lang, .ThemeColors)
         .MenuPosition => t(s.lang, .MenuPosition)
         .SetMenuPos(pos) => {
@@ -336,10 +354,10 @@ priv fn menu_title(s: State, act: MenuAction) -> str {
 priv fn menu_meta(s: State, act: MenuAction) -> str {
     match act {
         .CycleEngine => s.engine.tag()
-        .ToggleTheme => theme_label(s.lang, s.theme)
         .ToggleLang => s.lang.label()
         .Customize => t(s.lang, .CustomizeMeta)
-        .ThemeColors => if ThemeCustom.any(s.theme_custom) { t(s.lang, .ThemeCustomized) } else { t(s.lang, .ThemeDefault) }
+        .Themes => active_theme_label(s)
+        .ThemeColors => active_theme_label(s)
         .MenuPosition => menu_pos_label(s.lang, s.menu_pos)
         .SetMenuPos(pos) => menu_pos_desc(s.lang, pos)
         .Compile => t(s.lang, .CompileShortcut)
@@ -431,6 +449,10 @@ priv fn draw_sheet_row(s: State, p: Palette, mut v: ui.View<Msg>, side: bool, ix
 priv fn draw_sheet_rows(s: State, p: Palette, mut v: ui.View<Msg>, side: bool) {
     if s.sheet_view is .ThemeColors {
         draw_theme_customizer(s, p, mut v, side)
+    } else if s.sheet_view is .Themes {
+        draw_theme_gallery(s, p, mut v)
+    } else if s.sheet_view is .SaveTheme {
+        draw_save_theme_form(s, p, mut v)
     } else if s.sheet_view is .Templates {
         draw_sheet_row(s, p, mut v, side, 0u64, "00", t(s.lang, .Back), "", .Back)
         for k in 0..3u64 {
@@ -451,7 +473,7 @@ priv fn draw_sheet_rows(s: State, p: Palette, mut v: ui.View<Msg>, side: bool) {
         draw_sheet_row(s, p, mut v, side, folder_idx, two_digits(folder_idx), t(s.lang, .TemplateOpenFolder), t(s.lang, .TemplateOpenFolderDesc), .OpenTemplatesDir)
     } else if s.sheet_view is .Customize {
         draw_sheet_row(s, p, mut v, side, 0u64, "00", t(s.lang, .Back), "", .Back)
-        let rows: [MenuAction; 3] = [.ToggleTheme, .MenuPosition, .ThemeColors]
+        let rows: [MenuAction; 3] = [.Themes, .MenuPosition, .ThemeColors]
         for k in 0..3u64 {
             let act = rows[k]
             let idx = k + 1u64
@@ -606,7 +628,7 @@ priv fn draw_color_editor(s: State, p: Palette, mut v: ui.View<Msg>, colors: The
     let rgb = ThemeColors.role(colors, role)
     let valid = parse_hex_color(s.theme_edit.hex) is .Some(_)
     let empty = s.theme_edit.hex.trim().len() == 0u64
-    let hex_col = if valid || empty { p.inverse_fg } else { ui.Color.from_rgb(0xff8a70, 1.0) }
+    let hex_col = if valid || empty { p.inverse_fg } else { sheet_error_color(p) }
     let sw_st = v.style(ui.Style {
         bg: .Some(ui.Color.from_rgb(rgb, 1.0))
         border_w: 1.0
@@ -650,11 +672,38 @@ priv fn draw_color_editor(s: State, p: Palette, mut v: ui.View<Msg>, colors: The
     }
 }
 
+priv fn theme_mode_tag(lang: Lang, colors: ThemeColors) -> str {
+    if rgb_is_dark(colors.bg) { t(lang, .ThemeDark) } else { t(lang, .ThemeLight) }
+}
+
+priv fn theme_save_name_msg(move text: str) -> Msg {
+    .ThemeSaveName(move text)
+}
+
+priv fn draw_palette_strip(mut v: ui.View<Msg>, p: Palette, key: str, colors: ThemeColors) {
+    let wrap_st = v.style(ui.Style {
+        border_w: 1.0
+        border: .Some(p.inverse_hairline)
+        radius: 1.0
+        clip_children: true
+    })
+    let s_bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(colors.bg, 1.0)) })
+    let s_paper = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(colors.paper, 1.0)) })
+    let s_ink = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(colors.ink, 1.0)) })
+    let s_accent = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(colors.accent, 1.0)) })
+    let s_menu = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(colors.menu_bg, 1.0)) })
+    v.row(key, ui.Box { w: .Fixed { pt: 62.0 }, h: .Fixed { pt: 20.0 }, align: .Center, style: wrap_st }) { mut v =>
+        v.rect("bg", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 18.0 }, style: s_bg })
+        v.rect("paper", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 18.0 }, style: s_paper })
+        v.rect("ink", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 18.0 }, style: s_ink })
+        v.rect("accent", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 18.0 }, style: s_accent })
+        v.rect("menu", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 18.0 }, style: s_menu })
+    }
+}
+
 priv fn draw_theme_customizer(s: State, p: Palette, mut v: ui.View<Msg>, side: bool) {
-    let colors = ThemeCustom.colors(s.theme_custom, s.theme_edit.theme)
-    let kind = s.theme_edit.theme
-    let paper_lbl = if ThemeCustom.is_custom(s.theme_custom, .Paper) { "${theme_label(s.lang, .Paper)} *" } else { theme_label(s.lang, .Paper) }
-    let ink_lbl = if ThemeCustom.is_custom(s.theme_custom, .Ink) { "${theme_label(s.lang, .Ink)} *" } else { theme_label(s.lang, .Ink) }
+    let colors = active_theme_colors(s)
+    let current = active_theme_label(s)
     if side {
         v.col("theme_customizer", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
             v.row("theme_top", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 8.0 }) { mut v =>
@@ -662,11 +711,10 @@ priv fn draw_theme_customizer(s: State, p: Palette, mut v: ui.View<Msg>, side: b
                 v.space()
                 menu_chip(p, mut v, "reset", t(s.lang, .ThemeReset), false, .ThemeReset)
             }
-            v.row("theme_tabs", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 8.0 }) { mut v =>
+            v.row("theme_heading", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 8.0 }) { mut v =>
                 v.text("edit_title", t(s.lang, .ThemeColors), ink_style(mut v, display(20.0, 24.0, F_LIGHT), p.inverse_fg))
                 v.space()
-                menu_chip(p, mut v, "tab_paper", paper_lbl, kind is .Paper, .ThemeTab(.Paper))
-                menu_chip(p, mut v, "tab_ink", ink_lbl, kind is .Ink, .ThemeTab(.Ink))
+                v.text_box("cur_theme", current, ui.Sizing.Fixed { pt: 130.0 }, ui.Sizing.Hug, ink_style(mut v, mono(10.5), p.inverse_muted))
             }
             draw_color_roles(s, p, mut v, colors)
             draw_color_editor(s, p, mut v, colors, s.theme_edit.role)
@@ -677,10 +725,9 @@ priv fn draw_theme_customizer(s: State, p: Palette, mut v: ui.View<Msg>, side: b
                 menu_chip(p, mut v, "back", "← ${t(s.lang, .Back)}", false, .Menu(.Back))
                 v.spacer("title_gap", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
                 v.text("edit_title", t(s.lang, .ThemeColors), ink_style(mut v, display(20.0, 24.0, F_LIGHT), p.inverse_fg))
+                v.spacer("cur_gap", .Fixed { pt: 4.0 }, .Fixed { pt: 1.0 })
+                v.text("cur_theme", current, ink_style(mut v, mono(10.5), p.inverse_muted))
                 v.space()
-                menu_chip(p, mut v, "tab_paper", paper_lbl, kind is .Paper, .ThemeTab(.Paper))
-                menu_chip(p, mut v, "tab_ink", ink_lbl, kind is .Ink, .ThemeTab(.Ink))
-                v.spacer("reset_gap", .Fixed { pt: 4.0 }, .Fixed { pt: 1.0 })
                 menu_chip(p, mut v, "reset", t(s.lang, .ThemeReset), false, .ThemeReset)
             }
             v.row("theme_main", ui.Box { w: .Fill, h: .Hug, align: .Start, gap: 28.0 }) { mut v =>
@@ -691,6 +738,163 @@ priv fn draw_theme_customizer(s: State, p: Palette, mut v: ui.View<Msg>, side: b
                     draw_color_editor(s, p, mut v, colors, s.theme_edit.role)
                 }
             }
+        }
+    }
+}
+
+priv fn draw_gallery_builtin(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, kind: ThemeKind) {
+    let colors = ThemeCustom.colors(s.theme_custom, kind)
+    let active = s.active_saved is .None && s.theme == kind
+    let custom = ThemeCustom.is_custom(s.theme_custom, kind)
+    let row_bg = if active { ui.Color.mix_srgb(p.inverse_bg, p.inverse_fg, 0.14) } else { p.inverse_bg }
+    let row_st = v.style(ui.Style {
+        bg: .Some(row_bg)
+        hover_bg: .Some(ui.Color.mix_srgb(p.inverse_bg, p.inverse_fg, 0.09))
+        pad: pad_xy(10.0, 0.0)
+    })
+    let mark_st = v.style(ui.Style { bg: .Some(p.inverse_fg) })
+    let name_st = ink_style(mut v, display(18.0, 22.0, F_MED), p.inverse_fg)
+    let mode = theme_mode_tag(s.lang, colors)
+    let tag = if active {
+        "${t(s.lang, .ThemeCurrent)} · ${mode}"
+    } else if custom {
+        "${mode} · ${t(s.lang, .ThemeCustomized)}"
+    } else {
+        mode
+    }
+    let tag_st = ink_style(mut v, mono(10.5), p.inverse_muted)
+    v.row_ix(ix, ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center, gap: 10.0, style: row_st }) { mut v =>
+        v.on_click(.ThemeApply(kind))
+        if active {
+            v.rect("mark", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 16.0 }, style: mark_st })
+        } else {
+            v.spacer("mark", .Fixed { pt: 2.0 }, .Fixed { pt: 16.0 })
+        }
+        draw_palette_strip(mut v, p, "strip", colors)
+        v.text("name", theme_label(s.lang, kind), name_st)
+        v.space()
+        v.text("tag", tag, tag_st)
+    }
+}
+
+priv fn draw_gallery_saved(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, move name_in: str, colors: ThemeColors) {
+    let active = if s.active_saved is .Some(n) { n == name_in } else { false }
+    let modified = active && active_saved_modified(s)
+    let row_bg = if active { ui.Color.mix_srgb(p.inverse_bg, p.inverse_fg, 0.14) } else { p.inverse_bg }
+    let apply_st = v.style(ui.Style {
+        bg: .Some(row_bg)
+        hover_bg: .Some(ui.Color.mix_srgb(p.inverse_bg, p.inverse_fg, 0.09))
+        pad: pad_xy(10.0, 0.0)
+    })
+    let del_st = v.style(ui.Style {
+        hover_bg: .Some(ui.Color.mix_srgb(p.inverse_bg, p.inverse_fg, 0.12))
+        border_w: 1.0
+        border: .Some(p.inverse_hairline)
+        radius: 2.0
+        pad: pad_xy(9.0, 4.0)
+    })
+    let mark_st = v.style(ui.Style { bg: .Some(p.inverse_fg) })
+    let name = if modified { "${name_in} *" } else { name_in.clone() }
+    let name_st = ink_style(mut v, display(18.0, 22.0, F_MED), p.inverse_fg)
+    let tag = if active { t(s.lang, .ThemeCurrent) } else { theme_mode_tag(s.lang, colors) }
+    let tag_st = ink_style(mut v, mono(10.5), p.inverse_muted)
+    let del_lbl = ink_style(mut v, mono(10.5), p.inverse_muted)
+    v.row_ix(ix, ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center, gap: 6.0 }) { mut v =>
+        v.row("apply", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, style: apply_st }) { mut v =>
+            v.on_click(.ThemeApplySaved(ix))
+            if active {
+                v.rect("mark", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 16.0 }, style: mark_st })
+            } else {
+                v.spacer("mark", .Fixed { pt: 2.0 }, .Fixed { pt: 16.0 })
+            }
+            draw_palette_strip(mut v, p, "strip", colors)
+            v.text("name", name, name_st)
+            v.space()
+            v.text("tag", tag, tag_st)
+        }
+        v.col("delete", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: del_st }) { mut v =>
+            v.on_click(.ThemeDeleteSaved(ix))
+            v.text("lbl", t(s.lang, .ThemeDelete), del_lbl)
+        }
+    }
+}
+
+priv fn draw_theme_gallery(s: State, p: Palette, mut v: ui.View<Msg>) {
+    v.col("theme_gallery", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        v.row("gallery_top", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 8.0 }) { mut v =>
+            menu_chip(p, mut v, "back", "← ${t(s.lang, .Back)}", false, .Menu(.Back))
+            v.spacer("tgap", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+            v.text("gallery_title", t(s.lang, .ThemesTitle), ink_style(mut v, display(20.0, 24.0, F_LIGHT), p.inverse_fg))
+            v.space()
+            menu_chip(p, mut v, "save_theme", t(s.lang, .ThemeSaveCurrent), false, .Menu(.SaveTheme))
+        }
+        v.col("theme_builtins", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            for i in 0..BUILTIN_THEME_COUNT {
+                let kind = THEME_KINDS[i]
+                draw_gallery_builtin(s, p, mut v, i, kind)
+            }
+        }
+        if s.saved_themes.len() > 0u64 {
+            v.row("saved_head", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, align: .Center }) { mut v =>
+                v.text("saved_label", t(s.lang, .ThemeSavedHeading), ink_style(mut v, mono(10.5), p.inverse_muted))
+            }
+            v.col("saved_list", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                for i in 0..s.saved_themes.len() {
+                    let name = s.saved_themes[i].name.clone()
+                    let colors = s.saved_themes[i].colors
+                    draw_gallery_saved(s, p, mut v, i, name, colors)
+                }
+            }
+        } else {
+            v.text_box("no_saved", t(s.lang, .ThemeNoneSaved), ui.Sizing.Fill, ui.Sizing.Hug,
+                ink_style(mut v, para(11.5, 16.0), p.inverse_muted))
+        }
+    }
+}
+
+priv fn draw_save_theme_form(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let colors = active_theme_colors(s)
+    let err_col = sheet_error_color(p)
+    let field_st = v.style(ui.Style {
+        font: sans(14.0)
+        color: .Some(p.inverse_fg)
+        bg: .Some(ui.Color.mix_srgb(p.inverse_bg, p.inverse_fg, 0.10))
+        border_w: 1.0
+        border: .Some(p.inverse_hairline)
+        radius: 2.0
+        pad: pad_xy(10.0, 0.0)
+    })
+    let spec = ui.FieldSpec {
+        w: .Fill
+        h: .Fixed { pt: 36.0 }
+        font: .Some(sans(14.0))
+        style: field_st
+    }
+    v.col("theme_save_form", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        v.row("save_top", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 8.0 }) { mut v =>
+            menu_chip(p, mut v, "back", "← ${t(s.lang, .Back)}", false, .Menu(.Back))
+            v.spacer("sgap", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+            v.text("save_title", t(s.lang, .ThemeSaveTitle), ink_style(mut v, display(20.0, 24.0, F_LIGHT), p.inverse_fg))
+        }
+        v.text_box("save_desc", t(s.lang, .ThemeSaveDesc), ui.Sizing.Fill, ui.Sizing.Hug,
+            ink_style(mut v, para(11.5, 16.0), p.inverse_muted))
+        v.row("save_preview", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, gap: 10.0 }) { mut v =>
+            draw_palette_strip(mut v, p, "strip", colors)
+            v.text("cur", active_theme_label(s), ink_style(mut v, mono(10.5), p.inverse_muted))
+        }
+        v.row("name_row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 12.0 }) { mut v =>
+            v.col("name_lbl_col", ui.Box { w: .Fixed { pt: 64.0 }, h: .Hug }) { mut v =>
+                v.text("name_lbl", t(s.lang, .ThemeNameLabel), ink_style(mut v, mono(10.5), p.inverse_muted))
+            }
+            v.field("theme_name", t(s.lang, .ThemeNameLabel), s.theme_save.name, spec, theme_save_name_msg)
+        }
+        if s.theme_save.error.len() > 0u64 {
+            v.text("save_error", s.theme_save.error, ink_style(mut v, sans_face(11.5, F_MED), err_col))
+        }
+        v.row("save_actions", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 8.0 }) { mut v =>
+            menu_chip(p, mut v, "cancel", t(s.lang, .Cancel), false, .Menu(.Back))
+            v.spacer("agap", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+            menu_chip(p, mut v, "confirm", t(s.lang, .ThemeSaveConfirm), true, .ThemeSaveConfirm)
         }
     }
 }
@@ -1247,7 +1451,7 @@ priv fn draw_toast(s: State, p: Palette, mut v: ui.View<Msg>) {
 
 /// The single `draw` entry point handed to the `ui.Scene`.
 pub fn app_draw(s: State, mut v: ui.View<Msg>) {
-    let p = palette_for(s.theme, s.theme_custom)
+    let p = active_theme_palette(s)
     let root_st = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink) })
     let main_pad = match s.menu_pos {
         .Top => ui.Insets { left: 0.0, top: SHEET_PEEK, right: 0.0, bottom: 0.0 }

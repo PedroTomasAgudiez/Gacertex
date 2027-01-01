@@ -2,39 +2,81 @@
 /// paper grey, hairlines, and Inter Tight).
 namespace gacertex
 
-@derive(Copy, Eq) pub enum ThemeKind { Paper, Ink }
+/// Built-in themes, alternating light and dark: Paper, Ink, Manuscript, Chalkboard, Blueprint
+/// and Café.
+@derive(Copy, Eq) pub enum ThemeKind { Paper, Ink, Manuscript, Chalkboard, Blueprint, Cafe }
+
+pub const THEME_KINDS: [ThemeKind; 6] = [.Paper, .Ink, .Manuscript, .Chalkboard, .Blueprint, .Cafe]
+pub const BUILTIN_THEME_COUNT: u64 = 6u64
 
 pub fn ThemeKind.code(k: ThemeKind) -> str {
     match k {
-        .Paper => "paper",
-        .Ink => "ink",
+        .Paper => "paper"
+        .Ink => "ink"
+        .Manuscript => "manuscript"
+        .Chalkboard => "chalkboard"
+        .Blueprint => "blueprint"
+        .Cafe => "cafe"
+    }
+}
+
+pub fn ThemeKind.from_code_opt(code: str) -> Option<ThemeKind> {
+    let c = code.trim()
+    if std.text.eq_ignore_ascii_case(c, "paper") {
+        .Some(.Paper)
+    } else if std.text.eq_ignore_ascii_case(c, "ink") {
+        .Some(.Ink)
+    } else if std.text.eq_ignore_ascii_case(c, "manuscript") {
+        .Some(.Manuscript)
+    } else if std.text.eq_ignore_ascii_case(c, "chalkboard") {
+        .Some(.Chalkboard)
+    } else if std.text.eq_ignore_ascii_case(c, "blueprint") {
+        .Some(.Blueprint)
+    } else if std.text.eq_ignore_ascii_case(c, "cafe") {
+        .Some(.Cafe)
+    } else {
+        .None
     }
 }
 
 pub fn ThemeKind.from_code(code: str) -> ThemeKind {
-    if std.text.eq_ignore_ascii_case(code.trim(), "ink") { .Ink } else { .Paper }
+    ThemeKind.from_code_opt(code) ?? .Paper
 }
 
-pub fn ThemeKind.toggled(k: ThemeKind) -> ThemeKind {
+/// Next built-in theme in the cycle Paper → Ink → Manuscript → Chalkboard → Blueprint → Café.
+pub fn ThemeKind.next(k: ThemeKind) -> ThemeKind {
     match k {
-        .Paper => .Ink,
-        .Ink => .Paper,
+        .Paper => .Ink
+        .Ink => .Manuscript
+        .Manuscript => .Chalkboard
+        .Chalkboard => .Blueprint
+        .Blueprint => .Cafe
+        .Cafe => .Paper
     }
 }
 
 pub fn ThemeKind.label(k: ThemeKind) -> str {
-    match k {
-        .Paper => "Papel",
-        .Ink => "Tinta",
-    }
+    theme_label(.Es, k)
 }
 
 pub fn theme_label(lang: Lang, k: ThemeKind) -> str {
-    match (lang, k) {
-        (.Es, .Paper) => "Papel"
-        (.Es, .Ink) => "Tinta"
-        (.En, .Paper) => "Paper"
-        (.En, .Ink) => "Ink"
+    match lang {
+        .Es => match k {
+            .Paper => "Papel"
+            .Ink => "Tinta"
+            .Manuscript => "Manuscrito"
+            .Chalkboard => "Pizarra"
+            .Blueprint => "Plano"
+            .Cafe => "Café"
+        },
+        .En => match k {
+            .Paper => "Paper"
+            .Ink => "Ink"
+            .Manuscript => "Manuscript"
+            .Chalkboard => "Chalkboard"
+            .Blueprint => "Blueprint"
+            .Cafe => "Espresso"
+        },
     }
 }
 
@@ -133,30 +175,16 @@ pub fn palette(kind: ThemeKind) -> Palette {
             formula_hairline: hex(0xd8d4ca)
             formula_error: hex(0x9b2c1f)
         },
+        _ => palette_from_colors(kind, ThemeColors.defaults(kind)),
     }
 }
 
 /// Effective palette for `kind`: the user's custom colors when set, otherwise the built-in one.
 pub fn palette_for(kind: ThemeKind, custom: ThemeCustom) -> Palette {
-    match kind {
-        .Paper => match custom.paper {
-            .Some(c) => palette_from_colors(.Paper, c),
-            .None => palette(.Paper),
-        },
-        .Ink => match custom.ink {
-            .Some(c) => palette_from_colors(.Ink, c),
-            .None => palette(.Ink),
-        },
+    match ThemeCustom.override_for(custom, kind) {
+        .Some(c) => palette_from_colors(kind, c),
+        .None => palette(kind),
     }
-}
-
-/// Average perceptual brightness (0..255) of an sRGB triple.
-@budget(max_heap_allocs: 0)
-priv fn rgb_luma(rgb: u32) -> u32 {
-    let r = (rgb >> 16u32) & 255u32
-    let g = (rgb >> 8u32) & 255u32
-    let b = rgb & 255u32
-    (r * 299u32 + g * 587u32 + b * 114u32) / 1000u32
 }
 
 /// Builds a full palette from the eight freely chosen theme colors. Secondary shades (faint text,
@@ -275,13 +303,27 @@ pub fn sheet_open_width(vw: f32) -> f32 {
     if wanted > cap { cap } else { wanted }
 }
 
-test "theme kinds round trip" {
-    assert ThemeKind.Paper.toggled() == ThemeKind.Ink
-    assert ThemeKind.Ink.toggled() == ThemeKind.Paper
+test "theme kinds round trip across the six built-in presets" {
+    assert ThemeKind.Paper.next() == ThemeKind.Ink
+    assert ThemeKind.Ink.next() == ThemeKind.Manuscript
+    assert ThemeKind.Manuscript.next() == ThemeKind.Chalkboard
+    assert ThemeKind.Chalkboard.next() == ThemeKind.Blueprint
+    assert ThemeKind.Blueprint.next() == ThemeKind.Cafe
+    assert ThemeKind.Cafe.next() == ThemeKind.Paper
     assert ThemeKind.from_code("ink") == ThemeKind.Ink
+    assert ThemeKind.from_code("manuscript") == ThemeKind.Manuscript
+    assert ThemeKind.from_code("chalkboard") == ThemeKind.Chalkboard
+    assert ThemeKind.from_code("blueprint") == ThemeKind.Blueprint
+    assert ThemeKind.from_code("cafe") == ThemeKind.Cafe
     assert ThemeKind.from_code("paper") == ThemeKind.Paper
     assert ThemeKind.from_code("") == ThemeKind.Paper
+    assert ThemeKind.from_code_opt("nope") is .None
+    assert theme_label(.Es, .Manuscript) == "Manuscrito"
+    assert theme_label(.En, .Chalkboard) == "Chalkboard"
+    assert theme_label(.Es, .Blueprint) == "Plano"
+    assert theme_label(.En, .Cafe) == "Espresso"
     assert ThemeKind.Paper.code() == "paper"
+    assert ThemeKind.Chalkboard.code() == "chalkboard"
 }
 
 test "expanded sheet leaves the top of the window visible" {

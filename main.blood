@@ -10,10 +10,13 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let flag_fresh = false
     let flag_menu = false
     let flag_menu_pos = ""
+    let flag_theme = ""
     let flag_templates = false
     let flag_positions = false
     let flag_customize = false
     let flag_colors = false
+    let flag_themes = false
+    let flag_save_theme = false
     let flag_ink = false
     let flag_en = false
     let flag_compile = false
@@ -59,6 +62,15 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
         } else if a == "--colors" {
             flag_menu = true
             flag_colors = true
+        } else if a == "--themes" {
+            flag_menu = true
+            flag_themes = true
+        } else if a == "--save-theme" {
+            flag_menu = true
+            flag_save_theme = true
+        } else if a == "--theme" && i + 1u64 < args.len() {
+            flag_theme = args[i + 1u64].clone()
+            i += 1u64
         } else if a == "--ink" {
             flag_ink = true
         } else if a == "--en" {
@@ -84,10 +96,19 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     if flag_fresh { state.settings_loaded = true }
     load_prefs(mut state)
     if flag_menu_pos != "" { state.menu_pos = MenuPos.from_code(flag_menu_pos) }
-    if flag_ink { state.theme = .Ink }
+    if flag_theme != "" {
+        state.theme = ThemeKind.from_code(flag_theme)
+        state.active_saved = .None
+        state.saved_working = .None
+    }
+    if flag_ink {
+        state.theme = .Ink
+        state.active_saved = .None
+        state.saved_working = .None
+    }
     if flag_en { state.lang = .En }
-    state.applied_theme = state.theme
-    let native_theme = if state.theme is .Ink { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    state.applied_dark = active_theme_is_dark(state)
+    let native_theme = if state.applied_dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     let sh = ui.Window.open(1180.0, 760.0, "GacerTex", native_theme, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
@@ -102,6 +123,11 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
         if flag_colors {
             open_theme_editor(mut state)
             state.sheet_view = .ThemeColors
+        } else if flag_save_theme {
+            open_theme_save(mut state)
+            state.sheet_view = .SaveTheme
+        } else if flag_themes {
+            state.sheet_view = .Themes
         } else if flag_positions {
             state.sheet_view = .MenuPos
         } else if flag_templates {

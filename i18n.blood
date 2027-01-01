@@ -53,6 +53,23 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     ThemeCustomized
     ThemeDefault
     ThemeReset
+    ThemesTitle
+    ThemeSaveCurrent
+    ThemeSaveTitle
+    ThemeSaveDesc
+    ThemeSaveConfirm
+    ThemeSaveDefaultName
+    ThemeNameLabel
+    Cancel
+    ThemeNameRequired
+    ThemeLimit
+    ThemeSavedToast
+    ThemeDelete
+    ThemeCurrent
+    ThemeLight
+    ThemeDark
+    ThemeSavedHeading
+    ThemeNoneSaved
     ColorBg
     ColorBgDesc
     ColorPaper
@@ -176,6 +193,23 @@ priv fn es_text(key: Text) -> str {
         .ThemeCustomized => "Personalizado"
         .ThemeDefault => "Por defecto"
         .ThemeReset => "Restablecer tema"
+        .ThemesTitle => "Temas"
+        .ThemeSaveCurrent => "Guardar tema actual"
+        .ThemeSaveTitle => "Guardar tema"
+        .ThemeSaveDesc => "Guarda la paleta actual con un nombre para reutilizarla."
+        .ThemeSaveConfirm => "Guardar"
+        .ThemeSaveDefaultName => "Mi tema"
+        .ThemeNameLabel => "Nombre"
+        .Cancel => "Cancelar"
+        .ThemeNameRequired => "Escribe un nombre para el tema."
+        .ThemeLimit => "Has alcanzado el máximo de temas guardados."
+        .ThemeSavedToast => "Tema guardado"
+        .ThemeDelete => "Eliminar"
+        .ThemeCurrent => "Actual"
+        .ThemeLight => "Claro"
+        .ThemeDark => "Oscuro"
+        .ThemeSavedHeading => "Temas guardados"
+        .ThemeNoneSaved => "Aún no hay temas guardados. Personaliza los colores y pulsa «Guardar tema actual»."
         .ColorBg => "Fondo"
         .ColorBgDesc => "Fondo de la ventana, la cabecera y la vista previa."
         .ColorPaper => "Papel"
@@ -288,6 +322,23 @@ priv fn en_text(key: Text) -> str {
         .ThemeCustomized => "Customized"
         .ThemeDefault => "Default"
         .ThemeReset => "Reset theme"
+        .ThemesTitle => "Themes"
+        .ThemeSaveCurrent => "Save current theme"
+        .ThemeSaveTitle => "Save theme"
+        .ThemeSaveDesc => "Save the current palette under a name to reuse it."
+        .ThemeSaveConfirm => "Save"
+        .ThemeSaveDefaultName => "My theme"
+        .ThemeNameLabel => "Name"
+        .Cancel => "Cancel"
+        .ThemeNameRequired => "Enter a name for the theme."
+        .ThemeLimit => "You have reached the saved theme limit."
+        .ThemeSavedToast => "Theme saved"
+        .ThemeDelete => "Delete"
+        .ThemeCurrent => "Current"
+        .ThemeLight => "Light"
+        .ThemeDark => "Dark"
+        .ThemeSavedHeading => "Saved themes"
+        .ThemeNoneSaved => "No saved themes yet. Customize the colors and press “Save current theme”."
         .ColorBg => "Background"
         .ColorBgDesc => "Window, header and preview background."
         .ColorPaper => "Paper"

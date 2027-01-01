@@ -20,9 +20,9 @@
 ## Español
 
 GacerTex es un editor de LaTeX para Windows con una interfaz editorial: tipografía Inter Tight
-muy ajustada, paleta de papel y tinta (totalmente personalizable), líneas de 1 px, una hoja de menú
-que asoma y se despliega al pasar el ratón (y que puedes anclar abajo, arriba o como panel lateral
-izquierdo), y una lista de documentos recientes con miniaturas al hover. Todo el programa
+muy ajustada, seis temas personalizables (más temas propios guardables), líneas de 1 px, una hoja
+de menú que asoma y se despliega al pasar el ratón (y que puedes anclar abajo, arriba o como panel
+lateral izquierdo), y una lista de documentos recientes con miniaturas al hover. Todo el programa
 está escrito en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Electron ni
 webview.
 
@@ -73,24 +73,32 @@ webview.
   `%APPDATA%\GacerTex\templates` y aparecen en la misma hoja de plantillas para crear documentos
   nuevos con un clic. *Abrir carpeta de plantillas* abre esa carpeta en el Explorador.
 - **Personalización**: todas las opciones estéticas se reúnen en *Menú → Personalización*:
-  - **Tema**: alterna entre *Papel* (claro) y *Tinta* (oscuro). La barra y el menú desplegado usan
-    el contraste invertido del tema activo (negro en Papel, gris claro en Tinta). También se cambia
-    desde la cabecera de la portada y se recuerda entre sesiones.
+  - **Temas**: seis temas integrados pensados para LaTeX y la lectura editorial: *Papel* (claro),
+    *Tinta* (oscuro), *Manuscrito* (marfil cálido, sepia y terracota para textos largos),
+    *Pizarra* (verde pizarra con tiza clara y acento amarillo para fórmulas), *Plano* (papel
+    técnico azul claro, tinta marino y acento cobalto para documentos estructurados) y *Café*
+    (espresso oscuro con tinta pergamino y ámbar para escribir de noche). Se aplican al instante
+    desde la galería *Temas*; la cabecera de la portada también cicla entre ellos.
+  - **Temas guardados**: desde *Temas → Guardar tema actual* puedes poner nombre a la paleta activa
+    (hasta 16 temas, se sobrescribe si repites nombre) y reutilizarla con un clic. Cada tema
+    guardado muestra su tira de colores y un botón *Eliminar*; si editas un tema guardado activo se
+    modifica su copia de trabajo (marcada con `*`) sin tocar la copia guardada hasta que vuelvas a
+    guardarlo. Todo persiste en `settings.conf` (`saved=`, `active_theme=`, `active_colors=`).
   - **Posición del menú**: ancla el menú **abajo** (por defecto), **arriba** o como **panel lateral
     izquierdo**. La barra asoma en ese borde, se despliega al hacer clic y el menú abierto se adapta
     a cada orientación.
-  - **Colores del tema**: personalizador con pestañas *Papel* y *Tinta* para elegir libremente ocho
-    colores por tema: fondo, papel, tinta, texto secundario, líneas, fondo del menú, texto del menú
-    y acento matemático. Se ajustan con deslizadores R/G/B o escribiendo un código HEX (`#RRGGBB`,
-    `RRGGBB` o `#RGB`), con vista previa en vivo; los demás matices (texto atenuado, líneas del
-    menú, colores de sintaxis, sombras) se derivan automáticamente. *Restablecer tema* recupera la
-    paleta original del tema activo y todo se guarda en `settings.conf`.
+  - **Colores del tema**: editor de la paleta del tema activo (integrado o guardado) con ocho roles:
+    fondo, papel, tinta, texto secundario, líneas, fondo del menú, texto del menú y acento
+    matemático. Se ajustan con deslizadores R/G/B o escribiendo un código HEX (`#RRGGBB`, `RRGGBB`
+    o `#RGB`), con vista previa en vivo; los demás matices (texto atenuado, líneas del menú, colores
+    de sintaxis, sombras) se derivan automáticamente. *Restablecer tema* recupera la paleta original
+    del tema integrado activo o revierte la copia de trabajo de un tema guardado.
 - **Bilingüe**: toda la interfaz y las plantillas cambian entre español e inglés al instante.
 - **Recientes con miniaturas**: la portada muestra los últimos documentos; al pasar el ratón por una
   fila aparece la miniatura de la primera página y la línea divisoria se vuelve tinta.
-- **Ajustes persistentes** (incluidos los colores propios de Papel y Tinta, `colors_paper` y
-  `colors_ink`) en `%APPDATA%\GacerTex\settings.conf`; caché de compilación, miniaturas y fuentes en
-  `%LOCALAPPDATA%\GacerTex`.
+- **Ajustes persistentes** (tema activo, paletas propias `colors_<tema>`, temas guardados `saved=`
+  y tema guardado activo `active_theme=`) en `%APPDATA%\GacerTex\settings.conf`; caché de
+  compilación, miniaturas y fuentes en `%LOCALAPPDATA%\GacerTex`.
 
 ### Capturas
 
@@ -114,9 +122,21 @@ webview.
 |---|---|
 | ![Formula preview](docs/screenshots/formula.png) | ![Diagnostics](docs/screenshots/diagnostics.png) |
 
-| Personalización | Colores del tema |
+| Personalización | Temas |
 |---|---|
-| ![Customization](docs/screenshots/customize.png) | ![Theme colors](docs/screenshots/colors.png) |
+| ![Customization](docs/screenshots/customize.png) | ![Themes](docs/screenshots/themes.png) |
+
+| Colores del tema | Guardar tema |
+|---|---|
+| ![Theme colors](docs/screenshots/colors.png) | ![Save theme](docs/screenshots/save-theme.png) |
+
+| Manuscrito | Pizarra |
+|---|---|
+| ![Manuscript](docs/screenshots/theme-manuscript.png) | ![Chalkboard](docs/screenshots/theme-chalkboard.png) |
+
+| Plano | Café |
+|---|---|
+| ![Blueprint](docs/screenshots/theme-blueprint.png) | ![Espresso](docs/screenshots/theme-cafe.png) |
 
 ### Requisitos
 
@@ -139,7 +159,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 106 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 110 pruebas (incluye compilación real con TeX Live)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
 ```
@@ -172,12 +192,17 @@ vista previa de fórmulas en vivo.
   `01 Nuevo documento · 02 Abrir archivo · 03 Guardar · 04 Compilar · 05 Exportar PDF ·
   06 Plantillas · 07 Motor · 08 Idioma · 09 Personalización`.
 - **Personalización**: *Menú → Personalización* agrupa las opciones estéticas:
-  `01 Tema · 02 Posición del menú · 03 Colores del tema`. *Colores del tema* abre el editor de
-  paleta: elige *Papel* o *Tinta* (la pestaña activa cambia también el tema de la ventana), selecciona
-  uno de los ocho roles (Fondo, Papel, Tinta, Texto secundario, Líneas, Menú · fondo, Menú · texto o
-  Acento), mueve los deslizadores R/G/B o escribe un HEX válido en el campo; el cambio se aplica al
-  instante y se guarda solo. Las pestañas con `*` indican qué tema tiene colores propios y
-  *Restablecer tema* vuelve a la paleta original del tema activo.
+  `01 Temas · 02 Posición del menú · 03 Colores del tema`.
+  - *Temas* muestra los seis temas integrados y los guardados con una tira de sus colores; un clic
+    los aplica en vivo. *Guardar tema actual* abre un formulario con el nombre propuesto (el del
+    tema guardado activo si lo hay), valida que no esté vacío y guarda la paleta activa; los temas
+    guardados se aplican desde su fila y se borran con *Eliminar*. El nombre del tema activo aparece
+    en la cabecera (`*` si un tema guardado tiene cambios sin guardar).
+  - *Colores del tema* edita la paleta del tema activo: elige uno de los ocho roles (Fondo, Papel,
+    Tinta, Texto secundario, Líneas, Menú · fondo, Menú · texto o Acento), mueve los deslizadores
+    R/G/B o escribe un HEX válido; el cambio se aplica al instante y se guarda solo. *Restablecer
+    tema* devuelve un tema integrado a su paleta original o revierte los cambios de un tema
+    guardado; *Volver* regresa a Personalización.
 - **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
   editor se desplaza para mantener visible el cursor. Escribir `$`, `$$`, `\(` o `\[` completa el
@@ -222,9 +247,10 @@ vista previa de fórmulas en vivo.
   compilación síncrona con `latexmk`, compilación automática al guardar, rasterizado con
   `pdftoppm` + `image.decode` + subida GPU y SyncTeX (`synctex view`/`edit`).
 - `theme.blood` + `theme_colors.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`,
-  `latex_templates.blood`, `settings.blood`: paletas y tipografía, modelo de colores propios (roles,
-  HEX y paleta derivada), textos ES/EN, argumentos de `latexmk`/SyncTeX/`latex`/`dvipng`,
-  analizador de registros, plantillas y códec de preferencias.
+  `latex_templates.blood`, `settings.blood`: paletas de los seis temas integrados y tipografía,
+  modelo de colores propios y temas guardados (roles, HEX, paleta derivada, nombres y códec), textos
+  ES/EN, argumentos de `latexmk`/SyncTeX/`latex`/`dvipng`, analizador de registros, plantillas y
+  códec de preferencias.
 
 El ejecutable se enlaza con `/SUBSYSTEM:WINDOWS` (`package.blood`), así que al abrirlo no aparece
 ninguna ventana de consola de cmd.
@@ -238,7 +264,9 @@ comprueba guardado, compilación, SyncTeX de ida y vuelta y rasterizado de fórm
 `--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--formula` (coloca el
 cursor en una fórmula para la captura), `--complete` (abre el autocompletado al final del
 documento), `--menu`, `--templates`, `--positions` (abre el selector de posición del menú),
-`--customize` (abre Personalización), `--colors` (abre los colores del tema),
+`--customize` (abre Personalización), `--themes` (abre la galería de temas), `--save-theme` (abre
+el formulario de guardar tema), `--colors` (abre los colores del tema),
+`--theme <paper|ink|manuscript|chalkboard|blueprint|cafe>`,
 `--menu-pos <bottom|top|left>` (ancla el menú en ese borde), `--ink`, `--en`, `--fresh` (ignora los
 ajustes guardados), `--hover <x> <y>` (simula el puntero para capturas), `--zoom <pct>` y
 `--pan <pt>` (vista previa ampliada). Se usaron para generar las imágenes de `docs/screenshots`.
@@ -265,9 +293,9 @@ documentos por carpeta).
 ## English
 
 GacerTex is a LaTeX editor for Windows with an editorial interface: tightly tracked Inter Tight
-type, a paper-and-ink palette (fully customizable), 1 px hairlines, a menu sheet that peeks and
-grows on hover (and can be docked at the bottom, top or as a left sidebar), and a recent documents
-list with hover thumbnails. The whole program is written in Blood and draws its window
+type, six customizable themes (plus named themes you can save), 1 px hairlines, a menu sheet that
+peeks and grows on hover (and can be docked at the bottom, top or as a left sidebar), and a recent
+documents list with hover thumbnails. The whole program is written in Blood and draws its window
 with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 
 ### Features
@@ -312,24 +340,32 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
   templates sheet for one-click new documents. *Open templates folder* opens that folder in
   Explorer.
 - **Customization**: all aesthetic options live under *Menu → Customization*:
-  - **Theme**: switches between *Paper* (light) and *Ink* (dark). The bar and the expanded menu use
-    the active theme's inverted contrast (black in Paper, light grey in Ink). It can also be
-    switched from the home header and is remembered between sessions.
+  - **Themes**: six built-in themes designed for LaTeX and editorial reading: *Paper* (light), *Ink*
+    (dark), *Manuscript* (warm ivory, sepia ink and terracotta accent for long-form writing),
+    *Chalkboard* (deep green board with pale chalk and a yellow accent for formulas), *Blueprint*
+    (pale technical blue paper, navy ink and cobalt accent for structured documents) and *Espresso*
+    (dark espresso with parchment ink and amber accent for night writing). Apply them live from the
+    *Themes* gallery; the home header chip also cycles through them.
+  - **Saved themes**: under *Themes → Save current theme* you can name the active palette (up to 16
+    themes; saving with an existing name overwrites it) and reuse it with one click. Each saved
+    theme shows its color strip and a *Delete* button; editing an active saved theme changes its
+    working copy (marked with `*`) without touching the stored copy until you save it again. All of
+    it persists in `settings.conf` (`saved=`, `active_theme=`, `active_colors=`).
   - **Menu position**: docks the menu at the **bottom** (default), the **top** or as a **left
     sidebar**. The bar peeks from that edge and unfolds on click, and the open menu adapts to each
     orientation.
-  - **Theme colors**: a customizer with *Paper* and *Ink* tabs to freely choose eight colors per
-    theme: background, paper, ink, secondary text, hairlines, menu background, menu text and math
-    accent. Adjust them with R/G/B sliders or by typing a HEX code (`#RRGGBB`, `RRGGBB` or `#RGB`),
-    with live preview; the remaining shades (dimmed text, menu hairlines, syntax colors, shadows)
-    are derived automatically. *Reset theme* restores the built-in palette for the active theme and
-    everything is saved in `settings.conf`.
+  - **Theme colors**: edits the active theme's palette (built-in or saved) with eight roles:
+    background, paper, ink, secondary text, hairlines, menu background, menu text and math accent.
+    Adjust them with R/G/B sliders or by typing a HEX code (`#RRGGBB`, `RRGGBB` or `#RGB`), with
+    live preview; the remaining shades (dimmed text, menu hairlines, syntax colors, shadows) are
+    derived automatically. *Reset theme* restores the built-in palette or reverts the working copy
+    of a saved theme.
 - **Bilingual UI**: every label and template switches between Spanish and English instantly.
 - **Recent documents with thumbnails**: the home view lists recent files; hovering a row reveals
   the first-page thumbnail and turns its hairline to ink.
-- **Persistent settings** (including custom Paper and Ink colors, `colors_paper` and `colors_ink`)
-  in `%APPDATA%\GacerTex\settings.conf`; build cache, thumbnails and font cache live under
-  `%LOCALAPPDATA%\GacerTex`.
+- **Persistent settings** (active theme, custom palettes `colors_<theme>`, saved themes `saved=` and
+  active saved theme `active_theme=`) in `%APPDATA%\GacerTex\settings.conf`; build cache,
+  thumbnails and font cache live under `%LOCALAPPDATA%\GacerTex`.
 
 ### Requirements
 
@@ -352,7 +388,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 106 tests (includes real TeX Live compilation)
+blood test                                   # 110 tests (includes real TeX Live compilation)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
 ```
@@ -382,12 +418,17 @@ Open `examples/articulo.tex` from the home view, or run
   `01 New document · 02 Open file · 03 Save · 04 Typeset · 05 Export PDF · 06 Templates ·
   07 Engine · 08 Language · 09 Customization`.
 - **Customization**: *Menu → Customization* groups the aesthetic options:
-  `01 Theme · 02 Menu position · 03 Theme colors`. *Theme colors* opens the palette editor: pick
-  *Paper* or *Ink* (the active tab also switches the window theme), select one of the eight roles
-  (Background, Paper, Ink, Secondary text, Hairlines, Menu · background, Menu · text or Accent),
-  drag the R/G/B sliders or type a valid HEX code in the field; changes apply instantly and save
-  automatically. Tabs marked with `*` have custom colors, and *Reset theme* restores the built-in
-  palette for the active theme.
+  `01 Themes · 02 Menu position · 03 Theme colors`.
+  - *Themes* lists the six built-in themes and your saved themes with a strip of their colors;
+    clicking one applies it live. *Save current theme* opens a form with a suggested name (the
+    active saved theme's name when there is one), checks that it is not empty and stores the active
+    palette; saved themes are applied from their row and removed with *Delete*. The active theme
+    name appears in the home header (`*` when a saved theme has unsaved edits).
+  - *Theme colors* edits the active theme's palette: pick one of the eight roles (Background,
+    Paper, Ink, Secondary text, Hairlines, Menu · background, Menu · text or Accent), drag the
+    R/G/B sliders or type a valid HEX code; changes apply instantly and save automatically. *Reset
+    theme* restores a built-in theme's original palette or reverts edits to a saved theme; *Back*
+    returns to Customization.
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
   caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. Typing `\` opens
@@ -428,9 +469,9 @@ Open `examples/articulo.tex` from the home view, or run
   `latexmk` builds, build on save, `pdftoppm` + `image.decode` + GPU upload rasterization and
   SyncTeX (`synctex view`/`edit`).
 - `theme.blood` + `theme_colors.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`,
-  `latex_templates.blood`, `settings.blood`: palettes and typography, custom color model (roles,
-  HEX and derived palette), ES/EN strings, `latexmk`/SyncTeX/`latex`/`dvipng` arguments, log
-  parser, templates and preferences codec.
+  `latex_templates.blood`, `settings.blood`: six built-in theme palettes and typography, custom
+  color and saved-theme model (roles, HEX, derived palette, names and codec), ES/EN strings,
+  `latexmk`/SyncTeX/`latex`/`dvipng` arguments, log parser, templates and preferences codec.
 
 The executable links with `/SUBSYSTEM:WINDOWS` (`package.blood`), so opening it never spawns a cmd
 console window.
@@ -444,10 +485,11 @@ saving, builds, two-way SyncTeX and formula rasterization.
 `--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--formula` (place the
 caret inside a formula for the capture), `--complete` (open autocomplete at the end of the
 document), `--menu`, `--templates`, `--positions` (open the menu position picker), `--customize`
-(open Customization), `--colors` (open Theme colors), `--menu-pos <bottom|top|left>` (dock the menu
-on that edge), `--ink`, `--en`, `--fresh` (ignore saved preferences), `--hover <x> <y>` (simulate
-the pointer for captures), `--zoom <pct>` and `--pan <pt>` (zoomed preview). They were used to
-produce `docs/screenshots`.
+(open Customization), `--themes` (open the theme gallery), `--save-theme` (open the save-theme
+form), `--colors` (open Theme colors), `--theme <paper|ink|manuscript|chalkboard|blueprint|cafe>`,
+`--menu-pos <bottom|top|left>` (dock the menu on that edge), `--ink`, `--en`, `--fresh` (ignore
+saved preferences), `--hover <x> <y>` (simulate the pointer for captures), `--zoom <pct>` and
+`--pan <pt>` (zoomed preview). They were used to produce `docs/screenshots`.
 
 ### Status and roadmap
 
