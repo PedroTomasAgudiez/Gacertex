@@ -80,7 +80,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     if flag_menu {
         state.sheet_open = true
         state.sheet_view = if flag_templates { .Templates } else { .Menu }
-        state.reveal = menu_rows(state.sheet_view)
+        state.reveal = menu_rows(state)
     }
     if zoom_flag > 0.0 { state.preview.zoom = clamp_zoom(zoom_flag / 100.0) }
     if pan_flag > 0.0 { state.preview.pan_x = pan_flag }

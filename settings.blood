@@ -99,6 +99,12 @@ pub fn settings_path() -> Option<str> needs { std.sys.Env } {
     .Some(join_path(join_path(dir, "GacerTex"), "settings.conf"))
 }
 
+/// Folder holding the user's own `.tex` templates (under the per-user config directory).
+pub fn templates_dir() -> Option<str> needs { std.sys.Env } {
+    let .Some(dir) = std.sys.config_dir() else { return .None }
+    .Some(join_path(join_path(dir, "GacerTex"), "templates"))
+}
+
 test "prefs round trip keeps order and language" {
     let p = Prefs { lang: .En, theme: .Ink, engine: .LatexmkLualatex }
     prefs_add_recent(mut p, "C:\\docs\\uno.tex")

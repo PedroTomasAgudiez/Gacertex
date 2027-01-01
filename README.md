@@ -60,7 +60,11 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
   (`archivo:línea: mensaje`), errores `!` y avisos (referencias, cajas *overfull/underfull*). Al
   hacer clic en una fila, el cursor del editor salta a esa línea y el editor se desplaza hasta
   mostrarla.
-- **Plantillas bilingües**: artículo, informe y carta, en español o inglés según el idioma activo.
+- **Plantillas bilingües y propias**: artículo, informe y carta, en español o inglés según el
+  idioma activo. Desde *Plantillas → Guardar como plantilla* puedes guardar el documento actual
+  como plantilla personalizada; tus archivos `.tex` se guardan en
+  `%APPDATA%\GacerTex\templates` y aparecen en la misma hoja de plantillas para crear documentos
+  nuevos con un clic. *Abrir carpeta de plantillas* abre esa carpeta en el Explorador.
 - **Dos temas**: *Papel* (claro) y *Tinta* (oscuro). La barra inferior del menú usa el contraste
   invertido de cada tema (negra en Papel, gris clara en Tinta) y el menú desplegado siempre usa la
   hoja oscura editorial. Se cambian desde la cabecera o desde el menú y se recuerdan entre sesiones.
@@ -102,7 +106,7 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 Desde la raíz del repositorio:
 
 ```powershell
-blood test                                   # 85 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 87 pruebas (incluye compilación real con TeX Live)
 blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
@@ -120,6 +124,10 @@ vista previa de fórmulas en vivo.
 
 - **Portada**: *Nuevo documento* crea un artículo a partir de la plantilla; *Abrir archivo* usa el
   diálogo nativo de Windows; las filas de *Documentos recientes* reabren el archivo.
+- **Plantillas**: en el menú *Plantillas* están las tres integradas y tus plantillas propias.
+  *Guardar como plantilla* pide un nombre y guarda el documento actual en
+  `%APPDATA%\GacerTex\templates`; *Abrir carpeta de plantillas* la muestra en el Explorador para
+  editar, renombrar o borrar tus `.tex`.
 - **Hoja inferior «Menú»**: asoma 32 px; al pasar el ratón crece a 56 px y al hacer clic se
   despliega desde abajo ocupando ~68 % de la ventana, dejando visibles arriba la cabecera y parte
   del código y del documento (atenuados), con filas numeradas y animación escalonada. Un clic en
@@ -239,8 +247,11 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 - **Clickable diagnostics**: the LaTeX transcript is parsed for errors (`file:line: message`),
   `!` errors and warnings (references, overfull/underfull boxes). Clicking a row moves the editor
   caret to that line and scrolls the editor to reveal it.
-- **Bilingual templates**: article, report and letter, in Spanish or English following the active
-  language.
+- **Bilingual and custom templates**: article, report and letter, in Spanish or English following
+  the active language. Use *Templates → Save as template* to save the current document as a custom
+  template; your `.tex` files live in `%APPDATA%\GacerTex\templates` and appear in the same
+  templates sheet for one-click new documents. *Open templates folder* opens that folder in
+  Explorer.
 - **Two themes**: *Paper* (light) and *Ink* (dark). The bottom menu bar uses each theme's inverted
   contrast (black in Paper, light grey in Ink) while the expanded menu always uses the dark
   editorial sheet. Switch from the header or the menu; the choice is remembered.
@@ -264,7 +275,7 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 From the repository root:
 
 ```powershell
-blood test                                   # 85 tests (includes real TeX Live compilation)
+blood test                                   # 87 tests (includes real TeX Live compilation)
 blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
@@ -282,6 +293,9 @@ Open `examples/articulo.tex` from the home view, or run
 
 - **Home**: *New document* starts from the article template; *Open file* uses the native Windows
   dialog; *Recent documents* rows reopen their file.
+- **Templates**: the *Templates* menu lists the three built-ins plus your own templates. *Save as
+  template* asks for a name and saves the current document into `%APPDATA%\GacerTex\templates`;
+  *Open templates folder* shows it in Explorer so you can edit, rename or delete your `.tex` files.
 - **Bottom “Menu” sheet**: peeks 32 px, grows to 56 px on hover, and slides up on click to cover
   about 68 % of the window, leaving the header and the top of the code and the document visible
   above it (dimmed), with numbered rows and a staggered entrance. Clicking the visible area or

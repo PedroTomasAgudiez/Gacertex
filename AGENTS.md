@@ -19,12 +19,12 @@ bottom sheet menu that peeks and expands on hover, and recent documents with hov
 | File | Role |
 |---|---|
 | `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, caret scroll reveal, editor scroll mirror, formula render thread slot, dev flags (`--shot`, `--open`, `--compile`, `--outline`, `--formula`, `--menu`, `--templates`, `--ink`, `--en`, `--fresh`, `--hover`, `--zoom`, `--pan`) |
-| `state.blood` | `State`, `Msg`, `MenuAction`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
+| `state.blood` | `State`, `Msg`, `MenuAction`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), custom/built-in template sheet state, outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
 | `views.blood` | pure draw: header, home/recent list, bottom sheet, editor/preview panes, outline panel, floating formula tab, diagnostics, toast |
 | `editor_view.blood` / `editor_core.blood` | custom syntax-highlighted code editor view (rows, gutter, selection, caret, pointer/key input) and pure wrap/caret/offset math over `ui.doc.Document` |
 | `latex_syntax.blood` / `latex_outline.blood` / `latex_math.blood` | pure LaTeX lexer (`SynToken`, math/comments/braces/commands), section outline parser, math-span scanner and standalone formula TeX wrapper |
 | `formula_render.blood` | background `latex` + `dvipng` worker thread (`RenderSlot`, `FormulaRenderJob`), PNG upload and cache under `%LOCALAPPDATA%\GacerTex\formula\cache` |
-| `effects.blood` | fonts, preferences, native dialogs (`ui.desktop`), save/open/export, build on save, `compile_now`, `rasterize_now`, thumbnail cache, SyncTeX `view`/`edit` (`sync_forward_now`, `sync_inverse_now`) |
+| `effects.blood` | fonts, preferences, native dialogs (`ui.desktop`), save/open/export, custom template load/save/open-folder (`%APPDATA%\GacerTex\templates`), build on save, `compile_now`, `rasterize_now`, thumbnail cache, SyncTeX `view`/`edit` (`sync_forward_now`, `sync_inverse_now`) |
 | `theme.blood` / `i18n.blood` | paper/ink palettes, type scale, syntax colors, formula slip colors, face slots; Spanish/English strings |
 | `latex_engine.blood` / `latex_log.blood` / `latex_templates.blood` / `settings.blood` | pure latexmk/SyncTeX args, log parser, bilingual templates, prefs codec |
 | `assets/fonts/` | bundled Inter Tight + JetBrains Mono (SIL OFL, licenses alongside) |

@@ -61,6 +61,14 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     TemplateReportDesc
     TemplateLetter
     TemplateLetterDesc
+    TemplateCustomDesc
+    TemplateSaveCurrent
+    TemplateSaveDesc
+    TemplateOpenFolder
+    TemplateOpenFolderDesc
+    TemplateSaved
+    TemplateNeedDoc
+    TemplateDefaultName
     // Workspace
     EditorLabel
     PreviewLabel
@@ -95,6 +103,7 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     ErrorNoEngine
     ErrorNoPdf
     ErrorRead
+    ErrorOpenTemplates
     Exported
     ExportedHint
     NewDocName
@@ -140,6 +149,14 @@ priv fn es_text(key: Text) -> str {
         .TemplateReportDesc => "Documento largo con capítulos, índice y apéndice."
         .TemplateLetter => "Carta"
         .TemplateLetterDesc => "Carta formal con remitente, destinatario y despedida."
+        .TemplateCustomDesc => "Plantilla personalizada"
+        .TemplateSaveCurrent => "Guardar como plantilla"
+        .TemplateSaveDesc => "Guarda el documento actual como plantilla personalizada."
+        .TemplateOpenFolder => "Abrir carpeta de plantillas"
+        .TemplateOpenFolderDesc => "Abre la carpeta donde se guardan tus plantillas .tex."
+        .TemplateSaved => "Plantilla guardada"
+        .TemplateNeedDoc => "Abre un documento para guardarlo como plantilla."
+        .TemplateDefaultName => "plantilla.tex"
         .EditorLabel => "Editor"
         .PreviewLabel => "Vista previa"
         .DiagnosticsLabel => "Diagnósticos"
@@ -171,6 +188,7 @@ priv fn es_text(key: Text) -> str {
         .ErrorNoEngine => "No se encontró latexmk. Instala TeX Live o añádelo al PATH."
         .ErrorNoPdf => "Compila el documento antes de exportar."
         .ErrorRead => "No se pudo leer el archivo."
+        .ErrorOpenTemplates => "No se pudo abrir la carpeta de plantillas."
         .Exported => "PDF exportado"
         .ExportedHint => "Junto al archivo .tex"
         .NewDocName => "nuevo.tex"
@@ -210,6 +228,14 @@ priv fn en_text(key: Text) -> str {
         .TemplateReportDesc => "Long document with chapters, table of contents and appendix."
         .TemplateLetter => "Letter"
         .TemplateLetterDesc => "Formal letter with sender, recipient and closing."
+        .TemplateCustomDesc => "Custom template"
+        .TemplateSaveCurrent => "Save as template"
+        .TemplateSaveDesc => "Save the current document as a custom template."
+        .TemplateOpenFolder => "Open templates folder"
+        .TemplateOpenFolderDesc => "Open the folder where your .tex templates are stored."
+        .TemplateSaved => "Template saved"
+        .TemplateNeedDoc => "Open a document to save it as a template."
+        .TemplateDefaultName => "template.tex"
         .EditorLabel => "Editor"
         .PreviewLabel => "Preview"
         .DiagnosticsLabel => "Diagnostics"
@@ -241,6 +267,7 @@ priv fn en_text(key: Text) -> str {
         .ErrorNoEngine => "latexmk was not found. Install TeX Live or add it to PATH."
         .ErrorNoPdf => "Typeset the document before exporting."
         .ErrorRead => "Could not read the file."
+        .ErrorOpenTemplates => "Could not open the templates folder."
         .Exported => "PDF exported"
         .ExportedHint => "Next to the .tex file"
         .NewDocName => "untitled.tex"

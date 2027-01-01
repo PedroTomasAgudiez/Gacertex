@@ -35,6 +35,26 @@ test "save_to writes the document, clears dirty and records the recent path" {
     }
 }
 
+test "custom templates load .tex files from the templates folder" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("gacertex-templates")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let dir = td.join("templates")?
+        std.sys.Fs.make_dir_all(dir.clone())?
+        std.sys.write_text(join_path(dir.clone(), "zeta.tex"), "Zeta")?
+        std.sys.write_text(join_path(dir.clone(), "alfa.tex"), "Alfa")?
+        std.sys.write_text(join_path(dir.clone(), "notas.txt"), "ignorar")?
+        let .Some(s) = new_state("") else { assert false; return }
+        load_custom_templates_from(mut s, dir)
+        assert s.custom_templates.len() == 2u64
+        assert s.custom_templates[0].title == "alfa"
+        assert s.custom_templates[0].file_name == "alfa.tex"
+        assert s.custom_templates[0].content == "Alfa"
+        assert s.custom_templates[1].title == "zeta"
+        assert s.custom_templates[1].content == "Zeta"
+    }
+}
+
 test "saving with a TeX toolchain queues an automatic compile" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         let td = std.r#test.TempDir.with_prefix("gacertex-auto")?

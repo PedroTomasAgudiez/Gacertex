@@ -250,6 +250,9 @@ priv fn menu_title(s: State, act: MenuAction) -> str {
         .Close => t(s.lang, .Close)
         .Back => t(s.lang, .Back)
         .Template(kind) => kind.title(s.lang)
+        .TemplateCustom(i) => if i < s.custom_templates.len() { s.custom_templates[i].title.clone() } else { "" },
+        .SaveTemplate => t(s.lang, .TemplateSaveCurrent),
+        .OpenTemplatesDir => t(s.lang, .TemplateOpenFolder),
     }
 }
 
@@ -260,6 +263,9 @@ priv fn menu_meta(s: State, act: MenuAction) -> str {
         .ToggleLang => s.lang.label()
         .Compile => t(s.lang, .CompileShortcut)
         .Template(kind) => kind.description(s.lang)
+        .TemplateCustom(_) => t(s.lang, .TemplateCustomDesc),
+        .SaveTemplate => t(s.lang, .TemplateSaveDesc),
+        .OpenTemplatesDir => t(s.lang, .TemplateOpenFolderDesc),
         _ => ""
     }
 }
@@ -286,8 +292,19 @@ priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
                     for k in 0..3u64 {
                         let kind = TEMPLATES[k]
                         let idx = k + 1u64
-                        draw_menu_row(s, p, mut v, idx, two_digits(idx + 1u64), kind.title(s.lang), kind.description(s.lang), .Template(kind))
+                        draw_menu_row(s, p, mut v, idx, two_digits(idx), kind.title(s.lang), kind.description(s.lang), .Template(kind))
                     }
+                    let base = 4u64
+                    let extra = s.custom_templates.len()
+                    for k in 0..extra {
+                        let idx = base + k
+                        let title = s.custom_templates[k].title.clone()
+                        draw_menu_row(s, p, mut v, idx, two_digits(idx), title, t(s.lang, .TemplateCustomDesc), .TemplateCustom(k))
+                    }
+                    let save_idx = base + extra
+                    draw_menu_row(s, p, mut v, save_idx, two_digits(save_idx), t(s.lang, .TemplateSaveCurrent), t(s.lang, .TemplateSaveDesc), .SaveTemplate)
+                    let folder_idx = save_idx + 1u64
+                    draw_menu_row(s, p, mut v, folder_idx, two_digits(folder_idx), t(s.lang, .TemplateOpenFolder), t(s.lang, .TemplateOpenFolderDesc), .OpenTemplatesDir)
                 } else {
                     let rows: [MenuAction; 9] = [.NewDoc, .Open, .Save, .Compile, .ExportPdf, .Templates, .CycleEngine, .ToggleTheme, .ToggleLang]
                     for k in 0..9u64 {
@@ -314,7 +331,11 @@ priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number
             v.col("numcol", ui.Box { w: .Fixed { pt: 156.0 } }) { mut v =>
                 v.text("n", number, ink_style(mut v, mono(11.0), p.inverse_muted))
             }
-            if act is .Template(_) {
+            let two_line = match act {
+                .Template(_) | .TemplateCustom(_) | .SaveTemplate | .OpenTemplatesDir => true,
+                _ => false,
+            }
+            if two_line {
                 v.col("tcol", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
                     v.text("t", title, ink_style(mut v, display(24.0, 28.0, F_LIGHT), p.inverse_fg))
                     v.text_box("d", meta, ui.Sizing.Fixed { pt: 520.0 }, ui.Sizing.Hug, ink_style(mut v, para(12.5, 17.0), p.inverse_muted))

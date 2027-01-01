@@ -18,6 +18,16 @@ namespace gacertex
     Close
     Back
     Template(TemplateKind)
+    TemplateCustom(u64)
+    SaveTemplate
+    OpenTemplatesDir
+}
+
+/// One user-provided template loaded from the templates folder.
+pub struct CustomTemplate {
+    pub title: str
+    pub file_name: str
+    pub content: str
 }
 
 pub struct Doc {
@@ -150,6 +160,11 @@ pub struct State {
     pub doc: Doc
     /// Suggested file name for the save dialog when the document came from a template.
     pub suggested_name: str = ""
+    /// User templates discovered in the templates folder (refreshed by the effects runner).
+    pub custom_templates: Vec<CustomTemplate> = []
+    pub want_templates_refresh: bool = true
+    pub want_save_template: bool = false
+    pub want_open_templates_dir: bool = false
     pub editor: EditorState = EditorState {}
     pub preview: PreviewState = PreviewState {}
     pub diagnostics: Vec<Diagnostic> = []
@@ -227,10 +242,15 @@ pub fn editor_scroll_id() -> ui.Id {
         .child("editor_body").child("editor_scroll")
 }
 
-pub fn menu_rows(view: SheetView) -> u64 {
-    match view {
+/// Rows shown in the Templates sheet: Back, three built-ins, custom templates, Save and Folder.
+pub fn template_sheet_rows(s: State) -> u64 {
+    6u64 + s.custom_templates.len()
+}
+
+pub fn menu_rows(s: State) -> u64 {
+    match s.sheet_view {
         .Menu => 9u64
-        .Templates => 4u64
+        .Templates => template_sheet_rows(s),
     }
 }
 
@@ -336,6 +356,8 @@ pub fn install_doc(mut s: State, move path: Option<str>, move name: str, move te
     s.want_sync_forward = false
     s.want_sync_inverse = false
     s.want_focus_editor = false
+    s.want_save_template = false
+    s.want_open_templates_dir = false
     s.reveal_caret = true
     if s.formula.image is .Some(pg) { s.formula_garbage.push(pg.id) }
     s.formula = FormulaState {}
@@ -861,6 +883,18 @@ fn request_new(mut s: State, kind: TemplateKind) {
     s.suggested_name = template_file_name(kind, s.lang)
 }
 
+fn request_new_custom(mut s: State, i: u64) {
+    if i >= s.custom_templates.len() { return }
+    if s.screen == .Edit && s.doc.dirty {
+        set_toast(mut s, t(s.lang, .DiscardHint))
+        return
+    }
+    let content = s.custom_templates[i].content.clone()
+    let file_name = s.custom_templates[i].file_name.clone()
+    install_doc(mut s, .None, t(s.lang, .Untitled), move content)
+    s.suggested_name = file_name
+}
+
 fn request_open(mut s: State) {
     if s.screen == .Edit && s.doc.dirty {
         set_toast(mut s, t(s.lang, .DiscardHint))
@@ -897,8 +931,11 @@ fn request_export(mut s: State) {
     }
 }
 
-fn schedule_sheet_reveal(view: SheetView, mut cmds: ui.Cmds<Msg>) {
-    let n = menu_rows(view)
+fn schedule_sheet_reveal(s: State, view: SheetView, mut cmds: ui.Cmds<Msg>) {
+    let n = match view {
+        .Menu => 9u64,
+        .Templates => template_sheet_rows(s),
+    }
     for i in 0..n {
         cmds.after(std.time.millis((45u64 * i).to_i64()), .RevealStep(i))
     }
@@ -931,7 +968,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
             } else {
                 s.sheet_open = true
                 s.reveal = 0u64
-                schedule_sheet_reveal(s.sheet_view, mut cmds)
+                schedule_sheet_reveal(s, s.sheet_view, mut cmds)
             }
         }
         .MenuClose => {
@@ -947,17 +984,35 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
                 .Back => {
                     s.sheet_view = .Menu
                     s.reveal = 0u64
-                    schedule_sheet_reveal(SheetView.Menu, mut cmds)
+                    schedule_sheet_reveal(s, SheetView.Menu, mut cmds)
                 }
                 .Templates => {
                     s.sheet_view = .Templates
                     s.reveal = 0u64
-                    schedule_sheet_reveal(SheetView.Templates, mut cmds)
+                    s.want_templates_refresh = true
+                    schedule_sheet_reveal(s, SheetView.Templates, mut cmds)
                 }
                 .Template(kind) => {
                     s.sheet_open = false
                     s.sheet_view = .Menu
                     request_new(mut s, kind)
+                }
+                .TemplateCustom(i) => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    request_new_custom(mut s, i)
+                }
+                .SaveTemplate => {
+                    if s.screen == .Edit {
+                        s.want_save_template = true
+                    } else {
+                        set_toast(mut s, t(s.lang, .TemplateNeedDoc))
+                    }
+                }
+                .OpenTemplatesDir => {
+                    s.sheet_open = false
+                    s.sheet_view = .Menu
+                    s.want_open_templates_dir = true
                 }
                 .NewDoc => {
                     s.sheet_open = false
@@ -1282,12 +1337,46 @@ test "a click on the preview page requests an inverse SyncTeX lookup in page poi
     assert s.sync_y > 200.0 && s.sync_y < 220.0
 }
 
-test "new state starts on home and is closable to welcome" {
+test "new state starts on home and counts template sheet rows" {
     let .Some(s) = new_state("hola") else { assert false; return }
     assert s.screen == .Home
     assert s.doc.dirty == false
-    assert menu_rows(.Menu) == 9u64
-    assert menu_rows(.Templates) == 4u64
+    s.sheet_view = .Menu
+    assert menu_rows(s) == 9u64
+    s.sheet_view = .Templates
+    assert menu_rows(s) == 6u64
+    s.custom_templates.push(CustomTemplate { title: "Mía", file_name: "mia.tex", content: "hola" })
+    assert menu_rows(s) == 7u64
+    assert template_sheet_rows(s) == 7u64
+}
+
+test "custom templates open as new documents and template actions queue effects" {
+    let .Some(s) = new_state("x") else { assert false; return }
+    s.screen = .Edit
+    s.custom_templates.push(CustomTemplate { title: "Mía", file_name: "mia.tex", content: "hola mundo" })
+    let _ = app_on(mut s, Msg.Menu(.TemplateCustom(0u64)), ui.Cmds.new<Msg>())
+    assert s.screen == .Edit
+    assert s.doc.textdoc.text() == "hola mundo"
+    assert s.suggested_name == "mia.tex"
+    assert !s.sheet_open
+    // A dirty document is not replaced.
+    s.doc.dirty = true
+    let _ = app_on(mut s, Msg.Menu(.TemplateCustom(0u64)), ui.Cmds.new<Msg>())
+    assert s.toast == t(s.lang, .DiscardHint)
+    assert s.doc.textdoc.text() == "hola mundo"
+    s.doc.dirty = false
+    // Save as template requires an open document; opening the folder closes the sheet.
+    s.screen = .Home
+    let _ = app_on(mut s, Msg.Menu(.SaveTemplate), ui.Cmds.new<Msg>())
+    assert !s.want_save_template
+    assert s.toast == t(s.lang, .TemplateNeedDoc)
+    s.screen = .Edit
+    let _ = app_on(mut s, Msg.Menu(.SaveTemplate), ui.Cmds.new<Msg>())
+    assert s.want_save_template
+    s.sheet_open = true
+    let _ = app_on(mut s, Msg.Menu(.OpenTemplatesDir), ui.Cmds.new<Msg>())
+    assert s.want_open_templates_dir
+    assert !s.sheet_open
 }
 
 test "new document installs template and marks workspace" {
