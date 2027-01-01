@@ -79,6 +79,12 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     NoPreview
     NoPreviewTitle
     Stats
+    Outline
+    OutlineEmpty
+    Sync
+    SyncFail
+    SaveFirst
+    Line
     // Errors and status
     ErrorOpen
     ErrorSave
@@ -147,6 +153,12 @@ priv fn es_text(key: Text) -> str {
         .NoPreview => "Pulsa Compilar (Ctrl + Enter) para generar la vista previa."
         .NoPreviewTitle => "Aún no hay página"
         .Stats => "líneas"
+        .Outline => "Esquema"
+        .OutlineEmpty => "Sin secciones"
+        .Sync => "SyncTeX"
+        .SyncFail => "No hay datos SyncTeX. Compila el documento."
+        .SaveFirst => "Guarda el documento primero."
+        .Line => "Línea"
         .ErrorOpen => "No se pudo abrir el archivo."
         .ErrorSave => "No se pudo guardar el archivo."
         .ErrorNoEngine => "No se encontró latexmk. Instala TeX Live o añádelo al PATH."
@@ -208,6 +220,12 @@ priv fn en_text(key: Text) -> str {
         .NoPreview => "Press Typeset (Ctrl + Enter) to build the preview."
         .NoPreviewTitle => "No page yet"
         .Stats => "lines"
+        .Outline => "Outline"
+        .OutlineEmpty => "No sections"
+        .Sync => "SyncTeX"
+        .SyncFail => "No SyncTeX data. Typeset the document first."
+        .SaveFirst => "Save the document first."
+        .Line => "Line"
         .ErrorOpen => "Could not open the file."
         .ErrorSave => "Could not save the file."
         .ErrorNoEngine => "latexmk was not found. Install TeX Live or add it to PATH."

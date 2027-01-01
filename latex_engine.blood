@@ -106,6 +106,54 @@ pub fn path_key(path: str) -> str {
     out
 }
 
+/// Formats a non-negative finite f32 with two decimals (SyncTeX `x:y` fields).
+pub fn fmt_pt(v: f32) -> str {
+    let clamped = if !(v > 0.0) { 0.0 } else if v > 100000.0 { 100000.0 } else { v }
+    let hundredths = (clamped * 100.0 + 0.5).to_u64()
+    let whole = hundredths / 100u64
+    let frac = hundredths % 100u64
+    let out = ""
+    std.text.push_u64(mut out, whole)
+    out.push(".")
+    if frac < 10u64 { out.push("0") }
+    std.text.push_u64(mut out, frac)
+    out
+}
+
+/// `synctex view` arguments: source line/column forward to the PDF.
+pub fn synctex_view_args(line: u64, col: u64, src_path: str, pdf_path: str) -> Vec<str> {
+    ["view", "-i", "${line}:${col}:${src_path}", "-o", pdf_path.clone()]
+}
+
+/// `synctex edit` arguments: PDF page point (big points from the top-left) back to source.
+pub fn synctex_edit_args(page: u64, x: f32, y: f32, pdf_path: str) -> Vec<str> {
+    ["edit", "-o", "${page}:${fmt_pt(x)}:${fmt_pt(y)}:${pdf_path}"]
+}
+
+/// First `Page: N` row in `synctex view` output.
+pub fn parse_synctex_page(output: str) -> Option<u64> {
+    for raw in output.split("\n") {
+        let l = raw.trim()
+        if l.starts_with("Page:") {
+            let n = leading_u64(l[5u64..l.len()].trim())
+            if n > 0u64 { return .Some(n) }
+        }
+    }
+    .None
+}
+
+/// `Line: N` row in `synctex edit` output.
+pub fn parse_synctex_line(output: str) -> Option<u64> {
+    for raw in output.split("\n") {
+        let l = raw.trim()
+        if l.starts_with("Line:") {
+            let n = leading_u64(l[5u64..l.len()].trim())
+            if n > 0u64 { return .Some(n) }
+        }
+    }
+    .None
+}
+
 pub fn parse_pdf_page_count(pdfinfo_output: str) -> u64 {
     for line in pdfinfo_output.split("\n") {
         let l = line.trim()
@@ -152,6 +200,23 @@ test "file stems survive dots and accents" {
     assert file_stem("C:\\tmp\\a.b.tex") == "a.b"
     assert file_stem("C:\\tmp\\noext") == "noext"
     assert file_stem("C:\\tmp\\") == "document"
+}
+
+test "synctex argument builders and output parsers" {
+    assert fmt_pt(0.0) == "0.00"
+    assert fmt_pt(70.866135) == "70.87"
+    assert fmt_pt(5.5) == "5.50"
+    assert fmt_pt(0.0 - 3.0) == "0.00"
+    let va = synctex_view_args(21u64, 1u64, "C:/docs/a.tex", "C:/build/a.pdf")
+    assert va[0] == "view" && va[1] == "-i" && va[2] == "21:1:C:/docs/a.tex" && va[4] == "C:/build/a.pdf"
+    let ea = synctex_edit_args(2u64, 200.0, 300.25, "C:/build/a.pdf")
+    assert ea[0] == "edit" && ea[1] == "-o" && ea[2] == "2:200.00:300.25:C:/build/a.pdf"
+    let view_out = "This is SyncTeX\nSyncTeX result begin\nOutput:a.pdf\nPage:3\nx:70.8\ny:298.5\nSyncTeX result end\n"
+    assert parse_synctex_page(view_out) == .Some(3u64)
+    assert parse_synctex_page("no results") is .None
+    let edit_out = "SyncTeX result begin\nOutput:a.pdf\nInput:c:/docs/a.tex\nLine:21\nColumn:-1\nSyncTeX result end\n"
+    assert parse_synctex_line(edit_out) == .Some(21u64)
+    assert parse_synctex_line("") is .None
 }
 
 test "pdfinfo pages line parses" {

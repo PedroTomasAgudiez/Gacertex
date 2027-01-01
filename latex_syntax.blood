@@ -1,0 +1,202 @@
+/// Small line-by-line LaTeX lexer for syntax highlighting (commands, braces, math, comments).
+namespace gacertex
+
+@derive(Copy, Eq) pub enum SynKind { Plain, Command, Brace, Math, Comment }
+
+@derive(Copy) pub struct SynToken {
+    /// Absolute byte offset in the document text.
+    pub start: u64
+    pub len: u64
+    pub kind: SynKind
+}
+
+@derive(Copy, Eq) pub struct LexState { pub in_math: bool = false }
+
+priv fn is_cmd_letter(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 64u8
+}
+
+priv fn is_math_env(name: str) -> bool {
+    let envs: [str; 14] = [
+        "equation", "equation*", "align", "align*", "alignat", "alignat*", "gather", "gather*",
+        "multline", "multline*", "flalign", "flalign*", "eqnarray", "displaymath",
+    ]
+    for e in envs {
+        if name == e { return true }
+    }
+    name == "math" || name == "eqnarray*"
+}
+
+/// Lexes one line (without its trailing newline), producing tokens with absolute offsets
+/// starting at `base`. The returned state carries math mode into the next line.
+pub fn lex_line(line: str, base: u64, state: LexState) -> (Vec<SynToken>, LexState) {
+    let toks: Vec<SynToken> = []
+    let n = line.len()
+    let i: u64 = 0
+    let in_math = state.in_math
+    while i < n {
+        let c = line.byte(i)
+        if c == 37u8 {
+            toks.push(SynToken { start: base + i, len: n - i, kind: .Comment })
+            i = n
+            continue
+        }
+        if c == 92u8 {
+            let start = i
+            i += 1u64
+            if i < n {
+                if is_cmd_letter(line.byte(i)) {
+                    while i < n && is_cmd_letter(line.byte(i)) { i += 1u64 }
+                } else {
+                    i += 1u64
+                }
+            }
+            let cmd = line[start..i]
+            toks.push(SynToken { start: base + start, len: i - start, kind: .Command })
+            if cmd == "\\[" || cmd == "\\(" {
+                in_math = true
+            } else if cmd == "\\]" || cmd == "\\)" {
+                in_math = false
+            } else if cmd == "\\begin" || cmd == "\\end" {
+                if i < n && line.byte(i) == 123u8 {
+                    let close = i + 1u64
+                    while close < n && line.byte(close) != 125u8 { close += 1u64 }
+                    if close < n {
+                        let env = line[(i + 1u64)..close]
+                        toks.push(SynToken { start: base + i, len: 1u64, kind: .Brace })
+                        if close > i + 1u64 {
+                            toks.push(SynToken { start: base + i + 1u64, len: close - (i + 1u64), kind: .Command })
+                        }
+                        toks.push(SynToken { start: base + close, len: 1u64, kind: .Brace })
+                        if is_math_env(env) {
+                            in_math = cmd == "\\begin"
+                        }
+                        i = close + 1u64
+                    }
+                }
+            }
+            continue
+        }
+        if c == 36u8 {
+            if i + 1u64 < n && line.byte(i + 1u64) == 36u8 {
+                toks.push(SynToken { start: base + i, len: 2u64, kind: .Math })
+                in_math = !in_math
+                i += 2u64
+            } else {
+                toks.push(SynToken { start: base + i, len: 1u64, kind: .Math })
+                in_math = !in_math
+                i += 1u64
+            }
+            continue
+        }
+        if c == 123u8 || c == 125u8 {
+            toks.push(SynToken { start: base + i, len: 1u64, kind: .Brace })
+            i += 1u64
+            continue
+        }
+        let start = i
+        let kind: SynKind = if in_math { .Math } else { .Plain }
+        i += 1u64
+        while i < n {
+            let b = line.byte(i)
+            if b == 37u8 || b == 92u8 || b == 36u8 || b == 123u8 || b == 125u8 { break }
+            i += 1u64
+        }
+        toks.push(SynToken { start: base + start, len: i - start, kind })
+    }
+    (move toks, LexState { in_math })
+}
+
+/// Lexes a whole document into ordered, non-overlapping tokens (newlines are not tokenized).
+pub fn lex_document(text: str) -> Vec<SynToken> {
+    let out: Vec<SynToken> = Vec.with_capacity(text.len() / 4u64 + 8u64)
+    let n = text.len()
+    let ls: u64 = 0
+    let state = LexState {}
+    loop {
+        let le = ls
+        while le < n && text.byte(le) != 10u8 { le += 1u64 }
+        let line = text[ls..le]
+        let (toks, next_state) = lex_line(line, ls, state)
+        for t in toks { out.push(t) }
+        state.in_math = next_state.in_math
+        if le >= n { break }
+        ls = le + 1u64
+    }
+    out
+}
+
+/// Kind of the token covering byte `offset` (`.Plain` outside any token).
+pub fn token_kind_at(tokens: Vec<SynToken>, offset: u64) -> SynKind {
+    let lo: u64 = 0
+    let hi = tokens.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2u64
+        let tk = tokens[mid]
+        if offset < tk.start {
+            hi = mid
+        } else if offset >= tk.start + tk.len {
+            lo = mid + 1u64
+        } else {
+            return tk.kind
+        }
+    }
+    .Plain
+}
+
+test "commands, braces and comments are tokenized" {
+    let src = "\\section{Intro} % nota\nHola"
+    let ts = lex_document(src)
+    assert ts.len() >= 5u64
+    assert ts[0].kind is .Command && src[ts[0].start..(ts[0].start + ts[0].len)] == "\\section"
+    assert ts[1].kind is .Brace && src[ts[1].start..(ts[1].start + ts[1].len)] == "{"
+    assert ts[2].kind is .Plain && src[ts[2].start..(ts[2].start + ts[2].len)] == "Intro"
+    assert ts[3].kind is .Brace
+    // The space and the comment form the rest of the line.
+    assert ts[4].kind is .Plain && src[ts[4].start..(ts[4].start + ts[4].len)] == " "
+    assert ts[5].kind is .Comment && src[ts[5].start..(ts[5].start + ts[5].len)] == "% nota"
+    let last = ts[ts.len() - 1u64]
+    assert last.kind is .Plain && src[last.start..(last.start + last.len)] == "Hola"
+}
+
+test "inline math, escaped dollars and display math toggle" {
+    let src = "Ecuación $$x^2 + 1$$ y \\$$5.\n\\[ y = 0 \\]\nfin"
+    let ts = lex_document(src)
+    let saw_math_x = false
+    let saw_close = false
+    let saw_y = false
+    for t in ts {
+        let txt = src[t.start..(t.start + t.len)]
+        if t.kind is .Math && txt == "x^2 + 1" { saw_math_x = true }
+        if t.kind is .Math && txt == "$" { saw_close = true }
+        if t.kind is .Math && txt == " y = 0 " { saw_y = true }
+    }
+    assert saw_math_x && saw_close && saw_y
+}
+
+test "token_kind_at locates the covering token" {
+    let src = "\\section{Intro} % nota"
+    let ts = lex_document(src)
+    assert token_kind_at(ts, 0u64) is .Command
+    assert token_kind_at(ts, 1u64) is .Command
+    assert token_kind_at(ts, 8u64) is .Brace
+    assert token_kind_at(ts, 9u64) is .Plain
+    assert token_kind_at(ts, 14u64) is .Brace
+    assert token_kind_at(ts, 16u64) is .Comment
+    assert token_kind_at(ts, 999u64) is .Plain
+}
+
+test "math environments carry math mode across lines" {
+    let src = "\\begin{equation}\na = b\n\\end{equation}\ntexto"
+    let ts = lex_document(src)
+    let math_a = false
+    let math_b = false
+    let plain_texto = false
+    for t in ts {
+        let txt = src[t.start..(t.start + t.len)]
+        if t.kind is .Math && txt == "a = b" { math_a = true }
+        if t.kind is .Command && txt == "equation" { math_b = true }
+        if t.kind is .Plain && txt == "texto" { plain_texto = true }
+    }
+    assert math_a && math_b && plain_texto
+}

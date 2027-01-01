@@ -13,6 +13,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let flag_ink = false
     let flag_en = false
     let flag_compile = false
+    let flag_outline = false
     let hover_on = false
     let hover_x: f32 = 0.0
     let hover_y: f32 = 0.0
@@ -46,6 +47,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             flag_en = true
         } else if a == "--compile" {
             flag_compile = true
+        } else if a == "--outline" {
+            flag_outline = true
         } else if a == "--zoom" && i + 1u64 < args.len() {
             zoom_flag = (std.num.parse_f64(args[i + 1u64]) ?? 100.0).to_f32()
             i += 1u64
@@ -78,6 +81,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     }
     if zoom_flag > 0.0 { state.preview.zoom = clamp_zoom(zoom_flag / 100.0) }
     if pan_flag > 0.0 { state.preview.pan_x = pan_flag }
+    if flag_outline { state.outline_open = true }
     if flag_compile && state.screen is .Edit && state.doc.path is .Some(_) {
         state.want_compile = true
     }
@@ -117,17 +121,31 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             changed = true
         }
         if run_effects(mut state, mut sh) { changed = true }
+        if state.want_focus_editor {
+            state.want_focus_editor = false
+            ui.dispatch_with(mut scene, mut state, Msg.FocusEditor, app_draw, app_on)
+            changed = true
+        }
         if hover_on && frames == 3u64 {
             scene.input_with(mut state, .Move { x: hover_x, y: hover_y }, app_draw, app_on)
             changed = true
         }
         if changed { scene.invalidate() }
         let kind = scene.step_host_with(state, mut sh, app_draw)
-        // Mirror the live viewport width so zoom and pan clamping match the next draw.
+        // Mirror the live viewport width so zoom, pan clamping and editor wrapping match.
         let vp_w = scene.vp().w
         if vp_w > 100.0 && vp_w != state.win_w {
             state.win_w = vp_w
             clamp_pan(mut state)
+        }
+        let cols = editor_text_cols(vp_w)
+        if cols != state.editor_cols { state.editor_cols = cols }
+        if state.reveal_caret {
+            state.reveal_caret = false
+            if reveal_editor_caret(mut scene, state, now_ns) {
+                scene.invalidate()
+                kind = scene.step_host_with(state, mut sh, app_draw)
+            }
         }
         if !(kind is ui.engine.FrameKind.Idle) {
             let _ = sh.present(mut scene, kind, scene.wants_frame())

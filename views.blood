@@ -298,7 +298,7 @@ priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
             }
         }
         v.row("sheet_foot", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
-            v.text("foot_l", "v0.1.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
+            v.text("foot_l", "v0.2.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
             v.space()
             v.text("foot_r", s.engine.tag(), ink_style(mut v, mono(10.5), p.inverse_muted))
         }
@@ -357,9 +357,9 @@ pub fn draw_edit(s: State, p: Palette, mut v: ui.View<Msg>) {
 
 priv fn stats_label(s: State) -> str {
     let out = ""
-    std.text.push_u64(mut out, s.doc.book.line_count())
+    std.text.push_u64(mut out, s.doc.textdoc.line_count())
     out.push(" ${t(s.lang, .Stats)} · ")
-    std.text.push_u64(mut out, s.doc.book.len())
+    std.text.push_u64(mut out, s.doc.textdoc.len())
     out.push(" bytes")
     out
 }
@@ -372,19 +372,66 @@ priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
             style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
         }) { mut v =>
             v.text("ed_label", t(s.lang, .EditorLabel), ink_style(mut v, mono(11.0), p.ink))
+            v.spacer("ol_gap", .Fixed { pt: 16.0 }, .Fixed { pt: 1.0 })
+            let och = if s.outline_open { p.ink } else { p.muted }
+            let ost = v.style(ui.Style { font: mono(10.5), color: .Some(och), hover_color: .Some(p.ink), pad: pad_xy(6.0, 4.0) })
+            v.text("outline_toggle", t(s.lang, .Outline), ost)
+            v.on_click(.ToggleOutline)
             v.space()
             v.text("ed_stats", stats_label(s), ink_style(mut v, mono(10.5), p.muted))
         }
+        if s.outline_open {
+            draw_outline(s, p, mut v)
+        }
         let scroll_pad = ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 8.0, bottom: 24.0 }
         v.scroll("editor_scroll", ui.Box { w: .Fill, h: .Fill, pad: scroll_pad }) { mut v =>
-            let ed_font = ui.Font { size_pt: 14.0, face: F_MONO, line_height: 23.0 }
-            let ed_st = v.style(ui.Style { bg: .Some(p.paper), color: .Some(p.code_ink), caret_ink: .Some(p.ink) })
-            v.editor("editor", "Documento", s.doc.book, s.doc.owner,
-                ui.EditorSpec { w: .Fill, h: .Hug, font: .Some(ed_font), style: ed_st }) { move c => Msg.EditDoc(c) }
+            draw_code_editor(s, p, mut v)
         }
         if s.diagnostics.len() > 0u64 {
             draw_diagnostics(s, p, mut v)
         }
+    }
+}
+
+priv fn draw_outline(s: State, p: Palette, mut v: ui.View<Msg>) {
+    v.col("outline", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        v.rect("ol_top", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
+        if s.outline.len() == 0u64 {
+            v.row("ol_empty", ui.Box {
+                w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center
+                style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
+            }) { mut v =>
+                v.text("ol_empty_t", t(s.lang, .OutlineEmpty), ink_style(mut v, mono(10.5), p.muted))
+            }
+        } else {
+            let list_h = std.num.min<f32>(170.0, s.outline.len().to_f32() * 30.0 + 8.0)
+            v.scroll("outline_scroll", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v =>
+                v.col("outline_list", ui.Box {
+                    w: .Fill, h: .Hug, gap: 0.0
+                    style: v.style(ui.Style { pad: ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 2.0, bottom: 6.0 } })
+                }) { mut v =>
+                    for i in 0..s.outline.len() {
+                        let title = s.outline[i].title.clone()
+                        let line = s.outline[i].line
+                        let indent = s.outline[i].level.indent()
+                        let num_st = ink_style(mut v, mono(10.5), p.muted)
+                        let title_st = ink_style(mut v, sans_face(13.5, F_MED), p.ink)
+                        let meta_st = ink_style(mut v, mono(10.0), p.muted)
+                        v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, gap: 12.0 }) { mut v =>
+                            v.on_click(.OpenOutline(i))
+                            v.text("n", two_digits(i + 1u64), num_st)
+                            if indent > 0u64 {
+                                let ind = indent.to_f32() * 14.0
+                                v.spacer("ind", .Fixed { pt: ind }, .Fixed { pt: 1.0 })
+                            }
+                            v.text_box("t", title, ui.Sizing.Fill, ui.Sizing.Hug, title_st)
+                            v.text("ln", "L${line}", meta_st)
+                        }
+                    }
+                }
+            }
+        }
+        v.rect("ol_bottom", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
     }
 }
 
@@ -431,14 +478,51 @@ priv fn pager_button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, move
     if enabled { v.on_click(move msg) }
 }
 
-priv fn pan_drag_msg(ev: ui.DragEvent) -> Option<Msg> {
-    let phase = match ev.kind {
-        .Start => PanPhase.Start,
-        .Move => PanPhase.Move,
-        .End => PanPhase.End,
-        .Cancel => PanPhase.Cancel,
+/// Pointer and wheel handling for the preview page: press/move/up pans horizontally when
+/// zoomed past the pane width and treats a plain click as an inverse SyncTeX lookup.
+priv fn preview_reply(move e: ui.InputEvent, pressed: bool, overflow: bool) -> ui.Reply<Msg> {
+    let ex = e.x
+    let ey = e.y
+    match e.kind {
+        .Down { button, .. } => {
+            if button is .Left {
+                .Send(Msg.PreviewDown { x: ex, y: ey })
+            } else {
+                .Pass
+            }
+        }
+        .Move => {
+            if pressed {
+                .Send(Msg.PreviewMove { x: ex, y: ey })
+            } else {
+                .Pass
+            }
+        }
+        .Up { button } => {
+            if button is .Left {
+                .Send(Msg.PreviewUp { x: ex, y: ey })
+            } else {
+                .Pass
+            }
+        }
+        .Cancel => {
+            if pressed { .Send(Msg.PreviewCancel) } else { .Pass }
+        }
+        .Wheel { dx, dy, .. } => {
+            if overflow {
+                let adx = if dx < 0.0 { 0.0 - dx } else { dx }
+                let ady = if dy < 0.0 { 0.0 - dy } else { dy }
+                if adx > ady && adx > 0.01 {
+                    .Send(Msg.PanBy(dx))
+                } else {
+                    .Pass
+                }
+            } else {
+                .Pass
+            }
+        }
+        _ => .Pass,
     }
-    .Some(Msg.Pan { phase, dx: ev.dx })
 }
 
 priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
@@ -451,6 +535,12 @@ priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
             style: v.style(ui.Style { pad: pad_x(PAGE_PAD) })
         }) { mut v =>
             v.text("pv_label", t(s.lang, .PreviewLabel), ink_style(mut v, mono(11.0), p.ink))
+            if s.preview.has_pdf {
+                v.spacer("sync_gap", .Fixed { pt: 16.0 }, .Fixed { pt: 1.0 })
+                let sst = v.style(ui.Style { font: mono(10.5), color: .Some(p.muted), hover_color: .Some(p.ink), pad: pad_xy(6.0, 4.0) })
+                v.text("sync_btn", t(s.lang, .Sync), sst)
+                v.on_click(.SyncForward)
+            }
             v.space()
             if s.preview.has_pdf {
                 pager_button(mut v, p, "page_prev", "←", .PagePrev, s.preview.page > 1u64)
@@ -481,16 +571,9 @@ priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
                     if overflow {
                         // Negative leading margin slides the wider page left by `pan` points.
                         v.margin_x(0.0 - pan, 0.0)
-                        v.on_drag(pan_drag_msg)
-                        v.on_input { move e => match e.kind {
-                            .Wheel { dx, dy, .. } => {
-                                let adx = if dx < 0.0 { 0.0 - dx } else { dx }
-                                let ady = if dy < 0.0 { 0.0 - dy } else { dy }
-                                if adx > ady && adx > 0.01 { .Send(Msg.PanBy(dx)) } else { .Pass }
-                            }
-                            _ => .Pass,
-                        } }
                     }
+                    let pressed = s.preview.press_active
+                    v.on_input { move e => preview_reply(move e, pressed, overflow) }
                 }
             }
             if overflow {

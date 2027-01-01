@@ -10,8 +10,8 @@ test "activating New document on the home view opens the editor with the article
         .child("lead_row").child("actions").child("act_new")
     w.input_with(mut s, .Activate { id: new_btn }, app_draw, app_on)
     assert s.screen == .Edit
-    assert s.doc.book.text().contains("\\documentclass")
-    assert s.doc.book.text().contains("\\begin{document}")
+    assert s.doc.textdoc.text().contains("\\documentclass")
+    assert s.doc.textdoc.text().contains("\\begin{document}")
     assert s.sheet_open == false
 }
 
@@ -76,7 +76,127 @@ test "Ctrl+Enter on an unsaved document routes to Compile and requests save" {
     assert s.compile_after_save
 }
 
-test "typing into the focused editor updates the shared document and marks it dirty" {
+test "clicking the preview page requests inverse SyncTeX and dragging pans when zoomed" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "hola")
+    s.win_w = 1180.0
+    s.preview.has_pdf = true
+    s.preview.pages = 1u64
+    s.preview.page = 1u64
+    s.preview.image = .Some(PageImage { id: ui.ImageId { raw: 1u32 }, w: 1190u64, h: 1684u64, dpi: 144u64 })
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let card = ui.key("root").child("main").child("edit").child("panes").child("preview_pane")
+        .child("preview_scroll").child("page_wrap").child("page_card")
+    let r = w.rect_of(card) ?? ui.Rect.zero()
+    assert r.w > 100.0 && r.h > 100.0
+    // A plain click on the page asks for an inverse SyncTeX lookup at the clicked point.
+    w.input_with(mut s, .Down { x: r.x + r.w * 0.5, y: r.y + r.h * 0.4 }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: r.x + r.w * 0.5, y: r.y + r.h * 0.4 }, app_draw, app_on)
+    assert s.want_sync_inverse
+    assert s.sync_page == 1u64
+    assert s.sync_x > 0.0 && s.sync_y > 0.0
+    // Zoomed past the pane width, dragging pans without triggering SyncTeX.
+    s.want_sync_inverse = false
+    s.preview.zoom = 2.0
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let r2 = w.rect_of(card) ?? ui.Rect.zero()
+    assert r2.h > r.h * 1.5
+    let cx = r2.x + r2.w * 0.5
+    // Keep the grab point near the top of the tall page, inside the visible scroll viewport.
+    let cy = r2.y + 80.0
+    w.input_with(mut s, .Down { x: cx, y: cy }, app_draw, app_on)
+    assert s.preview.press_active
+    w.input_with(mut s, .Move { x: cx - 60.0, y: cy }, app_draw, app_on)
+    assert s.preview.press_drag
+    w.input_with(mut s, .Up { x: cx - 60.0, y: cy }, app_draw, app_on)
+    assert !s.want_sync_inverse
+    assert s.preview.pan_x > 10.0
+}
+
+test "window shortcuts still work while the code editor has focus" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "hola mundo")
+    s.win_w = 1180.0
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    w.input_with(mut s, .Down { x: 45.0, y: 140.0 }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: 140.0 }, app_draw, app_on)
+    assert s.editor.focused
+    w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 's' }, mods: ui.Mods { cmd: true } }, app_draw, app_on)
+    assert s.want_save_dialog
+    s.want_save_dialog = false
+    let peek = ui.key("root").child("sheet_anchor").child("sheet").child("peek")
+    w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
+    assert s.sheet_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    w.input_with(mut s, .Key { key: ui.KeyIn.Escape, mods: ui.Mods {} }, app_draw, app_on)
+    assert !s.sheet_open
+}
+
+test "outline toggle and editor focus commands route through the real view" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "uno\ndos")
+    s.win_w = 1180.0
+    s.outline = parse_outline("uno\ndos")
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let toggle = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("ed_head").child("outline_toggle")
+    w.input_with(mut s, .Activate { id: toggle }, app_draw, app_on)
+    assert s.outline_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    ui.dispatch_with(mut w, mut s, Msg.FocusEditor, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert w.focused() == editor_lines_id()
+    assert s.editor.focused
+}
+
+test "jumping to a far line scrolls the editor to reveal the caret" {
+    let .Some(s) = new_state("") else { assert false; return }
+    let many = ""
+    for i in 0..60u64 {
+        std.text.push_u64(mut many, i + 1u64)
+        many.push(" linea de prueba\n")
+    }
+    install_doc(mut s, .None, "Sin título", many)
+    s.win_w = 1180.0
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert w.scroll_of(editor_scroll_id()) == 0.0
+    goto_line(mut s, 55u64)
+    assert s.reveal_caret
+    let moved = reveal_editor_caret(mut w, s, 1000000000u64)
+    assert moved
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert w.scroll_of(editor_scroll_id()) > 200.0
+}
+
+test "dragging in the code editor selects text through pointer input" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "hola mundo")
+    s.win_w = 1180.0
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let x0 = 40.0 + EDITOR_GUTTER + 1.0
+    let y0 = 140.0
+    w.input_with(mut s, .Down { x: x0, y: y0 }, app_draw, app_on)
+    w.input_with(mut s, .Move { x: x0 + EDITOR_ADV * 4.0, y: y0 }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: x0 + EDITOR_ADV * 4.0, y: y0 }, app_draw, app_on)
+    assert s.editor.selection.anchor == 0u64
+    assert s.editor.selection.caret == 4u64
+    assert s.doc.textdoc.text()[s.editor.selection.anchor..s.editor.selection.caret] == "hola"
+    assert !s.doc.dirty
+}
+
+test "clicking and typing in the code editor edits the document and marks it dirty" {
     let .Some(s) = new_state("") else { assert false; return }
     let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
     let sh = ui.FakeShell {}
@@ -85,13 +205,17 @@ test "typing into the focused editor updates the shared document and marks it di
         .child("lead_row").child("actions").child("act_new")
     w.input_with(mut s, .Activate { id: new_btn }, app_draw, app_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
-    let before = s.doc.book.len()
-    let ed = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
-        .child("editor_scroll").child("editor")
-    w.input_with(mut s, .Focus { id: ed }, app_draw, app_on)
+    let before = s.doc.textdoc.len()
+    let ed = editor_lines_id()
+    // Click at the start of the first line to focus the editor and place the caret at offset 0.
+    w.input_with(mut s, .Down { x: 45.0, y: 133.0 }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: 133.0 }, app_draw, app_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert w.focused() == ed
+    assert s.editor.focused
     w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'x' }, mods: ui.Mods {} }, app_draw, app_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
-    assert s.doc.book.len() > before || s.doc.dirty
+    assert s.doc.textdoc.len() == before + 1u64
     assert s.doc.dirty
+    assert s.doc.textdoc.text().starts_with("x")
 }

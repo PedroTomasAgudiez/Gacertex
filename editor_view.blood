@@ -1,0 +1,195 @@
+/// Syntax-highlighted code editor view: soft-wrapped monospace lines, line numbers, selection,
+/// caret, pointer selection and keyboard input mapped to `Msg` values.
+namespace gacertex
+
+@budget(max_heap_allocs: 0)
+priv fn token_style(mut v: ui.View<Msg>, p: Palette, kind: SynKind) -> ui.StyleId {
+    match kind {
+        .Command => ink_style(mut v, mono_face(EDITOR_PT, F_MONO_SEMI), p.syn_command),
+        .Math => ink_style(mut v, mono(EDITOR_PT), p.syn_math),
+        .Comment => ink_style(mut v, mono(EDITOR_PT), p.syn_comment),
+        .Brace => ink_style(mut v, mono(EDITOR_PT), p.syn_brace),
+        .Plain => ink_style(mut v, mono(EDITOR_PT), p.code_ink),
+    }
+}
+
+/// First token whose range reaches past `at` (tokens are sorted and non-overlapping).
+priv fn first_token_after(tokens: Vec<SynToken>, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = tokens.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2u64
+        let tk = tokens[mid]
+        if tk.start + tk.len <= at { lo = mid + 1u64 } else { hi = mid }
+    }
+    lo
+}
+
+/// Draws the editor's visual rows inside the enclosing `editor_scroll` container.
+pub fn draw_code_editor(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let vw = v.vp().w
+    let cols = editor_text_cols(vw)
+    let text = s.doc.textdoc.text()
+    let rows = wrap_rows(text, cols)
+    let sel = s.editor.selection
+    let sel_lo = ui.doc.Selection.start(sel)
+    let sel_hi = ui.doc.Selection.end(sel)
+    let has_sel = sel_hi > sel_lo
+    let (caret_ri, caret_col) = caret_visual(text, rows, sel.caret)
+    let caret_line = if rows.len() > 0u64 { rows[std.num.min<u64>(caret_ri, rows.len() - 1u64)].line } else { 0u64 }
+    let sel_box_st = v.style(ui.Style { bg: .Some(selection_tint(p)) })
+    let caret_st = v.style(ui.Style { bg: .Some(p.ink) })
+    let gutter_font = ui.Font { size_pt: 11.5, face: F_MONO, align: ui.TextAlign.Right }
+    let tokens = s.syn_tokens
+    v.col("editor_lines", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        for ri in 0..rows.len() {
+            let r = rows[ri]
+            let is_first = ri == 0u64 || rows[ri - 1u64].line != r.line
+            let active = r.line == caret_line
+            let gcol = if active { p.ink } else { p.faint }
+            let gst = ink_style(mut v, gutter_font, gcol)
+            let numstr = "${r.line + 1u64}"
+            let caret_byte = if ri == caret_ri { byte_at_char(text, r.start, r.end, caret_col) } else { 18446744073709551615u64 }
+            v.row_ix(ri, ui.Box { w: .Fill, h: .Fixed { pt: EDITOR_LINE_H }, align: .Center, gap: 0.0 }) { mut v =>
+                if is_first {
+                    v.text_box("g", numstr, ui.Sizing.Fixed { pt: EDITOR_GUTTER - 10.0 }, ui.Sizing.Hug, gst)
+                    v.spacer("gg", .Fixed { pt: 10.0 }, .Fixed { pt: 1.0 })
+                } else {
+                    v.spacer("gg", .Fixed { pt: EDITOR_GUTTER }, .Fixed { pt: 1.0 })
+                }
+                let bounds: Vec<u64> = [r.start, r.end]
+                if has_sel {
+                    if sel_lo > r.start && sel_lo < r.end { bounds.push(sel_lo) }
+                    if sel_hi > r.start && sel_hi < r.end { bounds.push(sel_hi) }
+                }
+                if caret_byte > r.start && caret_byte < r.end { bounds.push(caret_byte) }
+                // Split at token boundaries so each segment gets its own syntax color.
+                let ti = first_token_after(tokens, r.start)
+                let tj = ti
+                while tj < tokens.len() {
+                    let tk = tokens[tj]
+                    if tk.start >= r.end { break }
+                    let knot = tk.start + tk.len
+                    if tk.start > r.start && tk.start < r.end { bounds.push(tk.start) }
+                    if knot > r.start && knot < r.end { bounds.push(knot) }
+                    tj += 1u64
+                }
+                bounds.sort()
+                let plain_row = bounds.len() == 2u64 && !has_sel && caret_byte == 18446744073709551615u64
+                if plain_row {
+                    // Single-colour, unselected, caret-free row: give the text leaf the full remaining
+                    // width so host text measurement can never trim it at a rounded boundary.
+                    if r.end > r.start {
+                        let tok_st = token_style(mut v, p, token_kind_at(tokens, r.start))
+                        v.text_box("t", text[r.start..r.end], ui.Sizing.Fill, ui.Sizing.Hug, tok_st)
+                    }
+                }
+                let caret_drawn = false
+                let k: u64 = 1u64
+                while k < bounds.len() && !plain_row {
+                    let a = bounds[k - 1u64]
+                    let b = bounds[k]
+                    if b > a {
+                        if ri == caret_ri && caret_byte == a && !caret_drawn && s.editor.focused {
+                            v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: EDITOR_LINE_H - 5.0 }, style: caret_st })
+                            caret_drawn = true
+                        }
+                        let seg = text[a..b]
+                        let tok_st = token_style(mut v, p, token_kind_at(tokens, a))
+                        let selected = has_sel && a >= sel_lo && b <= sel_hi
+                        if selected {
+                            v.col_at("s", k, ui.Box { w: .Hug, h: .Fixed { pt: EDITOR_LINE_H - 4.0 }, justify: .Center, style: sel_box_st }) { mut v =>
+                                v.label_styled(seg, tok_st)
+                            }
+                        } else {
+                            v.label_styled(seg, tok_st)
+                        }
+                    }
+                    k += 1u64
+                }
+                if ri == caret_ri && caret_byte == r.end && !caret_drawn && s.editor.focused {
+                    v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: EDITOR_LINE_H - 5.0 }, style: caret_st })
+                }
+            }
+        }
+    }
+    // The whole text column is one focusable input node: pointer presses focus it and select text.
+    v.on_input { move e => editor_reply(s, move e, cols) }
+}
+
+priv fn editor_offset(s: State, x: f32, y: f32, cols: u64) -> u64 {
+    let text = s.doc.textdoc.text()
+    let rows = wrap_rows(text, cols)
+    offset_at_point(text, rows, x, y)
+}
+
+priv fn editor_key_handled(key: ui.KeyIn, mods: ui.Mods) -> bool {
+    if mods.cmd {
+        match key {
+            .Char { ch } => {
+                let c = if ch >= 65u32 && ch <= 90u32 { ch + 32u32 } else { ch }
+                c == 99u32 || c == 120u32 || c == 118u32 || c == 97u32 || c == 122u32 || c == 121u32
+            }
+            .Left | .Right | .Up | .Down | .Home | .End => true,
+            _ => false,
+        }
+    } else {
+        match key {
+            .Char { .. } | .Space | .Tab | .Enter | .Backspace | .Delete | .Left | .Right | .Up | .Down
+            | .Home | .End | .PageUp | .PageDown | .Escape => true,
+            _ => false,
+        }
+    }
+}
+
+priv fn editor_reply(s: State, move e: ui.InputEvent, cols: u64) -> ui.Reply<Msg> {
+    let ex = e.x
+    let ey = e.y
+    let emods = e.mods
+    match e.kind {
+        .Down { button, .. } => {
+            if button is .Left {
+                let offset = editor_offset(s, ex, ey, cols)
+                .Send(Msg.EditorDown { offset })
+            } else {
+                .Pass
+            }
+        }
+        .Move => {
+            if s.editor.pressed {
+                let offset = editor_offset(s, ex, ey, cols)
+                .Send(Msg.EditorMove { offset })
+            } else {
+                .Pass
+            }
+        }
+        .Up { button } => {
+            if button is .Left && s.editor.pressed {
+                .Send(Msg.EditorUp)
+            } else {
+                .Pass
+            }
+        }
+        .Cancel => {
+            if s.editor.pressed { .Send(Msg.EditorUp) } else { .Pass }
+        }
+        .Focus => .Send(Msg.EditorFocus),
+        .Blur => .Send(Msg.EditorBlur),
+        .Text { text } => .Send(Msg.EditorText(text)),
+        .Key { key, .. } => {
+            let escape = match key {
+                .Escape => true,
+                _ => false,
+            }
+            // With the menu open Esc belongs to the window shortcut that closes it.
+            if escape && s.sheet_open {
+                .Pass
+            } else if editor_key_handled(key, emods) {
+                .Send(Msg.EditorKey { key, mods: emods })
+            } else {
+                .Pass
+            }
+        }
+        _ => .Pass,
+    }
+}

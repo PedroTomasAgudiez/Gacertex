@@ -325,22 +325,70 @@ priv fn pick_save_path(s: State) -> Option<str> needs { ui.desktop.Host } {
 }
 
 priv fn save_to(mut s: State, path: str) -> bool needs { std.sys.Fs } {
-    let text = s.doc.book.text().clone()
+    let text = s.doc.textdoc.text().clone()
     let ok = try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
     if ok {
         s.doc.path = .Some(path.clone())
         s.doc.name = file_label(path)
-        s.doc.saved_rev = s.doc.book.rev()
+        s.doc.saved_rev = s.doc.textdoc.rev()
         s.doc.dirty = false
         recent_push(mut s.recent, path)
         s.want_prefs_save = true
         s.want_thumbs = true
         set_toast(mut s, t(s.lang, .Saved))
+        // Auto-typeset on save when a TeX toolchain is available.
+        if s.tex_bin != "" { s.want_compile = true }
         true
     } else {
         set_toast(mut s, t(s.lang, .ErrorSave))
         false
     }
+}
+
+priv fn run_synctex(tex_bin: str, args: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let exe = join_path(tex_bin, "synctex.exe")
+    if !path_exists(exe) { return .None }
+    let cmd = std.sys.command(exe)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let out: Option<std.sys.Output> = try { .Some(std.sys.Process.run_status(cmd)?) } catch { std.sys.IoError { .. } => .None }
+    if out is .Some(o) {
+        if exit_ok(o) { return .Some(o.stdout) }
+    }
+    .None
+}
+
+/// Forward SyncTeX search: editor caret line -> PDF page.
+pub fn sync_forward_now(mut s: State) needs { std.sys.Fs, std.sys.Process } {
+    let .Some(src) = s.doc.path else { return }
+    let caret = s.editor.selection.caret
+    let line = { let text = s.doc.textdoc.text(); line_number_at(text, caret) }
+    let args = synctex_view_args(line, 1u64, src, s.preview.pdf_path)
+    if run_synctex(s.tex_bin, args) is .Some(out) {
+        if parse_synctex_page(out) is .Some(page) {
+            let pages = if s.preview.pages > 0u64 { s.preview.pages } else { 1u64 }
+            let target = if page < 1u64 { 1u64 } else if page > pages { pages } else { page }
+            if target != s.preview.page {
+                s.preview.page = target
+                s.preview.want_raster = true
+            }
+            set_toast(mut s, "${t(s.lang, .Line)} $line")
+            return
+        }
+    }
+    set_toast(mut s, t(s.lang, .SyncFail))
+}
+
+/// Inverse SyncTeX search: preview click point -> editor source line.
+pub fn sync_inverse_now(mut s: State) needs { std.sys.Fs, std.sys.Process } {
+    let args = synctex_edit_args(s.sync_page, s.sync_x, s.sync_y, s.preview.pdf_path)
+    if run_synctex(s.tex_bin, args) is .Some(out) {
+        if parse_synctex_line(out) is .Some(line) {
+            goto_line(mut s, line)
+            set_toast(mut s, "${t(s.lang, .Line)} $line")
+            return
+        }
+    }
+    set_toast(mut s, t(s.lang, .SyncFail))
 }
 
 priv fn export_pdf(mut s: State) needs { std.sys.Fs } {
@@ -419,6 +467,40 @@ pub fn run_effects(mut s: State, mut sh: ui.Window) -> bool needs { std.sys.Fs, 
     if s.want_export {
         s.want_export = false
         export_pdf(mut s)
+        changed = true
+    }
+    // Editor clipboard requests.
+    if s.clip_write is .Some(text) {
+        let out = text.clone()
+        s.clip_write = .None
+        let _ = sh.clipboard_write(out)
+    }
+    if s.want_paste {
+        s.want_paste = false
+        if sh.clipboard_read() is .Some(text) {
+            editor_paste_text(mut s, text)
+            changed = true
+        }
+    }
+    // Syntax-highlight tokens and section outline, recomputed only when the text revision changes.
+    let rev = s.doc.textdoc.rev()
+    if s.syn_rev != rev {
+        s.syn_rev = rev
+        let text = s.doc.textdoc.text()
+        s.syn_tokens = lex_document(text)
+        s.outline = parse_outline(text)
+        changed = true
+    }
+    // SyncTeX forward search: caret line -> PDF page.
+    if s.want_sync_forward {
+        s.want_sync_forward = false
+        sync_forward_now(mut s)
+        changed = true
+    }
+    // SyncTeX inverse search: click on the preview page -> source line.
+    if s.want_sync_inverse {
+        s.want_sync_inverse = false
+        sync_inverse_now(mut s)
         changed = true
     }
     if s.want_thumbs {

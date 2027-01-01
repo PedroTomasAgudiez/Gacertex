@@ -1,0 +1,303 @@
+/// Pure text navigation and visual-row wrapping for the GacerTex code editor.
+namespace gacertex
+
+pub const EDITOR_PT: f32 = 13.0
+/// JetBrains Mono advance at `EDITOR_PT` (600/1000 em).
+pub const EDITOR_ADV: f32 = 7.8
+pub const EDITOR_LINE_H: f32 = 21.0
+pub const EDITOR_GUTTER: f32 = 48.0
+
+/// Number of monospace columns that fit in the editor pane for a window width `vw`.
+pub fn editor_text_cols(vw: f32) -> u64 {
+    let pane = (vw - 1.0) * (1.08 / 2.08)
+    let inner = pane - 2.0 * PAGE_PAD
+    let text_w = inner - EDITOR_GUTTER - 6.0
+    let cols = text_w / EDITOR_ADV
+    if cols < 20.0 { 20u64 } else { cols.to_u64() }
+}
+
+/// UTF-8 sequence length from a lead byte.
+pub fn utf8_len(b: u8) -> u64 {
+    if b < 0x80u8 { 1u64 } else if (b & 0xE0u8) == 0xC0u8 { 2u64 } else if (b & 0xF0u8) == 0xE0u8 { 3u64 } else { 4u64 }
+}
+
+/// Byte offset of the previous UTF-8 character boundary before `at`.
+pub fn prev_boundary(text: str, at: u64) -> u64 {
+    if at == 0u64 { return 0u64 }
+    let n = std.num.min<u64>(at, text.len())
+    let i = n - 1u64
+    if i == 0u64 { return 0u64 }
+    let j = i
+    while j > 0u64 && (text.byte(j) & 0xC0u8) == 0x80u8 { j -= 1u64 }
+    j
+}
+
+/// Byte offset of the next UTF-8 character boundary after `at`.
+pub fn next_boundary(text: str, at: u64) -> u64 {
+    let n = text.len()
+    if at >= n { return n }
+    let k = at + utf8_len(text.byte(at))
+    if k > n { n } else { k }
+}
+
+/// Number of UTF-8 characters in `text[a..b]`.
+pub fn char_count_range(text: str, a: u64, b: u64) -> u64 {
+    let pos = std.num.min<u64>(a, text.len())
+    let end = std.num.min<u64>(b, text.len())
+    let count: u64 = 0
+    while pos < end {
+        let step = utf8_len(text.byte(pos))
+        if pos + step > end { break }
+        pos += step
+        count += 1u64
+    }
+    count
+}
+
+/// Byte offset `chars` UTF-8 characters into `text[a..b]` (clamped to `b`).
+pub fn byte_at_char(text: str, a: u64, b: u64, chars: u64) -> u64 {
+    let i = std.num.min<u64>(a, text.len())
+    let end = std.num.min<u64>(b, text.len())
+    let k: u64 = 0
+    while k < chars && i < end {
+        let step = utf8_len(text.byte(i))
+        if i + step > end { break }
+        i += step
+        k += 1u64
+    }
+    i
+}
+
+/// Start and end byte offsets (excluding `\n`) of 0-based logical line `line_idx`.
+pub fn line_bounds_of(text: str, line_idx: u64) -> (u64, u64) {
+    let n = text.len()
+    let ls: u64 = 0
+    let idx: u64 = 0
+    while idx <= line_idx {
+        let le = ls
+        while le < n && text.byte(le) != 10u8 { le += 1u64 }
+        if idx == line_idx { return (ls, le) }
+        if le >= n { return (n, n) }
+        ls = le + 1u64
+        idx += 1u64
+    }
+    (n, n)
+}
+
+/// One wrapped display row inside a logical line.
+@derive(Copy, Eq) pub struct VisualRow {
+    pub line: u64
+    pub start: u64
+    pub end: u64
+}
+
+/// Soft-wraps `text` into visual rows of at most `cols` characters, breaking after the last
+/// space in the row when one exists (long words break hard).
+pub fn wrap_rows(text: str, cols_in: u64) -> Vec<VisualRow> {
+    let cols = if cols_in < 8u64 { 8u64 } else { cols_in }
+    let rows: Vec<VisualRow> = []
+    let n = text.len()
+    let line: u64 = 0
+    let ls: u64 = 0
+    loop {
+        let le = ls
+        while le < n && text.byte(le) != 10u8 { le += 1u64 }
+        let bounds: Vec<u64> = Vec.with_capacity(64u64)
+        let i = ls
+        while i < le {
+            bounds.push(i)
+            let step = utf8_len(text.byte(i))
+            if step == 0u64 || i + step > le { break }
+            i += step
+        }
+        bounds.push(le)
+        let chars = bounds.len() - 1u64
+        if chars == 0u64 {
+            rows.push(VisualRow { line, start: ls, end: ls })
+        } else {
+            let k: u64 = 0
+            while k < chars {
+                let end = std.num.min<u64>(k + cols, chars)
+                if end < chars {
+                    // Break after the last space inside this segment, if any.
+                    let br: u64 = 0
+                    let j = end
+                    while j > k {
+                        j -= 1u64
+                        if text.byte(bounds[j]) == 32u8 { br = j + 1u64; break }
+                    }
+                    if br > k {
+                        rows.push(VisualRow { line, start: bounds[k], end: bounds[br] })
+                        k = br
+                        continue
+                    }
+                }
+                rows.push(VisualRow { line, start: bounds[k], end: bounds[end] })
+                k = end
+            }
+        }
+        if le >= n { break }
+        ls = le + 1u64
+        line += 1u64
+    }
+    rows
+}
+
+/// `(visual row index, character column)` of byte offset `offset` inside `rows`.
+pub fn caret_visual(text: str, rows: Vec<VisualRow>, offset: u64) -> (u64, u64) {
+    let n = rows.len()
+    if n == 0u64 { return (0u64, 0u64) }
+    let off = std.num.min<u64>(offset, text.len())
+    let i: u64 = 0
+    while i < n {
+        let r = rows[i]
+        if off < r.end {
+            return (i, char_count_range(text, r.start, off))
+        }
+        if off == r.end {
+            if i + 1u64 < n && rows[i + 1u64].line == r.line && rows[i + 1u64].start == r.end {
+                return (i + 1u64, 0u64)
+            }
+            return (i, char_count_range(text, r.start, r.end))
+        }
+        i += 1u64
+    }
+    let last = rows[n - 1u64]
+    (n - 1u64, char_count_range(text, last.start, last.end))
+}
+
+/// Byte offset of character column `col` on visual row `row_idx`.
+pub fn offset_at_visual(text: str, rows: Vec<VisualRow>, row_idx: u64, col: u64) -> u64 {
+    let n = rows.len()
+    if n == 0u64 { return 0u64 }
+    let ri = std.num.min<u64>(row_idx, n - 1u64)
+    let r = rows[ri]
+    let total = char_count_range(text, r.start, r.end)
+    byte_at_char(text, r.start, r.end, std.num.min<u64>(col, total))
+}
+
+/// Byte offset under a pointer at `(x, y)` relative to the editor text container.
+pub fn offset_at_point(text: str, rows: Vec<VisualRow>, x: f32, y: f32) -> u64 {
+    let n = rows.len()
+    if n == 0u64 { return 0u64 }
+    let ri_f = if y <= 0.0 { 0u64 } else { (y / EDITOR_LINE_H).to_u64() }
+    let ri = std.num.min<u64>(ri_f, n - 1u64)
+    let cf = (x - EDITOR_GUTTER) / EDITOR_ADV
+    let col = if cf <= 0.0 { 0u64 } else { (cf + 0.5).to_u64() }
+    offset_at_visual(text, rows, ri, col)
+}
+
+/// Byte offset one character left of `at`.
+pub fn move_left(text: str, at: u64) -> u64 { prev_boundary(text, at) }
+
+/// Byte offset one character right of `at`.
+pub fn move_right(text: str, at: u64) -> u64 { next_boundary(text, at) }
+
+/// Byte offset one visual row above (`delta < 0`) or below (`delta > 0`), keeping the column.
+pub fn move_vertical(text: str, rows: Vec<VisualRow>, at: u64, delta: i64) -> u64 {
+    let (ri, col) = caret_visual(text, rows, at)
+    if delta < 0 {
+        if ri == 0u64 { return at }
+        offset_at_visual(text, rows, ri - 1u64, col)
+    } else {
+        if ri + 1u64 >= rows.len() { return at }
+        offset_at_visual(text, rows, ri + 1u64, col)
+    }
+}
+
+/// Start of the logical line containing `at`.
+pub fn line_home(text: str, at: u64) -> u64 {
+    let off = std.num.min<u64>(at, text.len())
+    let i: u64 = off
+    while i > 0u64 && text.byte(i - 1u64) != 10u8 { i -= 1u64 }
+    i
+}
+
+/// End of the logical line containing `at` (byte offset of `\n` or end of text).
+pub fn line_end(text: str, at: u64) -> u64 {
+    let n = text.len()
+    let i = std.num.min<u64>(at, n)
+    while i < n && text.byte(i) != 10u8 { i += 1u64 }
+    i
+}
+
+/// 1-based line number containing byte offset `at`.
+pub fn line_number_at(text: str, at: u64) -> u64 {
+    let n = std.num.min<u64>(at, text.len())
+    let line: u64 = 1u64
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) == 10u8 { line += 1u64 }
+        i += 1u64
+    }
+    line
+}
+
+test "line bounds and line numbers" {
+    let text = "uno\ndos\ntres"
+    assert line_bounds_of(text, 0u64) == (0u64, 3u64)
+    assert line_bounds_of(text, 1u64) == (4u64, 7u64)
+    assert line_bounds_of(text, 2u64) == (8u64, 12u64)
+    assert line_bounds_of(text, 9u64) == (12u64, 12u64)
+    assert line_number_at(text, 0u64) == 1u64
+    assert line_number_at(text, 4u64) == 2u64
+    assert line_number_at(text, 12u64) == 3u64
+    assert line_home(text, 9u64) == 8u64
+    assert line_end(text, 5u64) == 7u64
+}
+
+test "utf8 boundaries and columns count characters not bytes" {
+    let text = "años\nniño"
+    assert utf8_len(text.byte(1u64)) == 2u64
+    assert next_boundary(text, 0u64) == 1u64
+    assert next_boundary(text, 1u64) == 3u64
+    assert prev_boundary(text, 3u64) == 1u64
+    let (ls, le) = line_bounds_of(text, 0u64)
+    assert char_count_range(text, ls, le) == 4u64
+    assert byte_at_char(text, ls, le, 2u64) == 3u64
+    assert byte_at_char(text, ls, le, 99u64) == le
+    assert move_left(text, 1u64) == 0u64
+    assert move_right(text, 1u64) == 3u64
+}
+
+test "soft wrap breaks at spaces and hard-breaks long words" {
+    let text = "hola mundo cruel\nabcdefghij\n\nfin"
+    let rows = wrap_rows(text, 8u64)
+    // "hola " / "mundo " / "cruel" / "abcdefgh" / "ij" / "" / "fin"
+    assert rows.len() == 7u64
+    assert rows[0].start == 0u64 && rows[0].end == 5u64
+    assert rows[1].start == 5u64 && rows[1].end == 11u64
+    assert rows[2].start == 11u64 && rows[2].end == 16u64
+    assert rows[3].line == 1u64 && rows[3].start == 17u64 && rows[3].end == 25u64
+    assert rows[4].line == 1u64 && rows[4].start == 25u64 && rows[4].end == 27u64
+    assert rows[5].line == 2u64 && rows[5].start == 28u64 && rows[5].end == 28u64
+    assert rows[6].line == 3u64 && rows[6].start == 29u64 && rows[6].end == 32u64
+}
+
+test "caret and point mapping agree across wrapped rows" {
+    let text = "hola mundo cruel\nfin"
+    let rows = wrap_rows(text, 8u64)
+    assert caret_visual(text, rows, 0u64) == (0u64, 0u64)
+    assert caret_visual(text, rows, 5u64) == (1u64, 0u64)
+    assert caret_visual(text, rows, 8u64) == (1u64, 3u64)
+    assert caret_visual(text, rows, 16u64) == (2u64, 5u64)
+    assert caret_visual(text, rows, 20u64) == (3u64, 3u64)
+    // x inside the gutter clamps to column 0; far right clamps to row end.
+    let y0 = EDITOR_LINE_H * 0.5
+    assert offset_at_point(text, rows, EDITOR_GUTTER - 10.0, y0) == 0u64
+    assert offset_at_point(text, rows, EDITOR_GUTTER + EDITOR_ADV * 3.0, y0) == 3u64
+    assert offset_at_point(text, rows, EDITOR_GUTTER + EDITOR_ADV * 100.0, y0) == 5u64
+    let y3 = EDITOR_LINE_H * 3.5
+    assert offset_at_point(text, rows, EDITOR_GUTTER + EDITOR_ADV * 1.0, y3) == 18u64
+    // vertical movement keeps the column inside the target row.
+    assert move_vertical(text, rows, 2u64, 1i64) == 7u64
+    assert move_vertical(text, rows, 16u64, -1i64) == 10u64
+    assert move_vertical(text, rows, 0u64, 1i64) == 5u64
+    assert move_vertical(text, rows, 0u64, -1i64) == 0u64
+}
+
+test "editor columns follow the window width" {
+    let c = editor_text_cols(1180.0)
+    assert c > 55u64 && c < 68u64
+    assert editor_text_cols(400.0) == 20u64
+}

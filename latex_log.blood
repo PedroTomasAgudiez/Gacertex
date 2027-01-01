@@ -164,17 +164,7 @@ pub fn parse_log(log: str) -> Vec<Diagnostic> {
 /// Byte offset where 1-based `line` starts in `text` (0 for line 1, end-of-text when past EOF).
 pub fn line_start_offset(text: str, line: u64) -> u64 {
     if line <= 1u64 { return 0u64 }
-    let cur: u64 = 1u64
-    let i: u64 = 0
-    let n = text.len()
-    while i < n {
-        if text.byte(i) == 10u8 {
-            cur += 1u64
-            if cur == line { return i + 1u64 }
-        }
-        i += 1u64
-    }
-    n
+    line_bounds_of(text, line - 1u64).0
 }
 
 pub fn count_errors(ds: Vec<Diagnostic>) -> u64 {

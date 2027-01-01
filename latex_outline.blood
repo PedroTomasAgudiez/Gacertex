@@ -1,0 +1,130 @@
+/// Section outline extraction for the editor's outline panel (`\part` .. `\subsubsection`).
+namespace gacertex
+
+@derive(Copy, Eq) pub enum SectionLevel { Part, Chapter, Section, Subsection, Subsubsection }
+
+pub struct OutlineItem {
+    pub level: SectionLevel
+    /// Raw LaTeX title text between the outer braces (trimmed).
+    pub title: str
+    /// 1-based source line.
+    pub line: u64
+}
+
+pub fn SectionLevel.indent(level: SectionLevel) -> u64 {
+    match level {
+        .Part => 0u64,
+        .Chapter => 0u64,
+        .Section => 0u64,
+        .Subsection => 1u64,
+        .Subsubsection => 2u64,
+    }
+}
+
+priv fn is_letter(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+/// Reads `*`, an optional `[short]` argument, then `{title}` starting at `pos`.
+priv fn read_title(line: str, pos: u64) -> Option<str> {
+    let n = line.len()
+    let i = pos
+    if i < n && line.byte(i) == 42u8 { i += 1u64 }
+    while i < n && (line.byte(i) == 32u8 || line.byte(i) == 9u8) { i += 1u64 }
+    if i < n && line.byte(i) == 91u8 {
+        while i < n && line.byte(i) != 93u8 { i += 1u64 }
+        if i < n { i += 1u64 }
+        while i < n && (line.byte(i) == 32u8 || line.byte(i) == 9u8) { i += 1u64 }
+    }
+    if i >= n || line.byte(i) != 123u8 { return .None }
+    let start = i + 1u64
+    let j = start
+    let depth: i64 = 1i64
+    while j < n && depth > 0i64 {
+        let b = line.byte(j)
+        if b == 123u8 { depth += 1i64 } else if b == 125u8 { depth -= 1i64 }
+        j += 1u64
+    }
+    if depth != 0i64 || j <= start { return .None }
+    let raw = line[start..(j - 1u64)].trim()
+    .Some(raw.clone())
+}
+
+/// A heading defined on this single line, if any (ignoring text after an unescaped `%`).
+pub fn outline_item_from_line(line: str) -> Option<(SectionLevel, str)> {
+    let n = line.len()
+    let i: u64 = 0
+    while i < n {
+        let c = line.byte(i)
+        if c == 37u8 { return .None }
+        if c == 92u8 {
+            if i > 0u64 && line.byte(i - 1u64) == 92u8 {
+                // `\\` command: skip both characters.
+                i += 2u64
+                continue
+            }
+            if i + 1u64 < n {
+                let rest = line[(i + 1u64)..]
+                let defs: [(str, SectionLevel); 5] = [
+                    ("subsubsection", .Subsubsection),
+                    ("subsection", .Subsection),
+                    ("section", .Section),
+                    ("chapter", .Chapter),
+                    ("part", .Part),
+                ]
+                for d in defs {
+                    if rest.starts_with(d.0) {
+                        let after = i + 1u64 + d.0.len()
+                        if after >= n || !is_letter(line.byte(after)) {
+                            if read_title(line, after) is .Some(title) {
+                                return .Some((d.1, title))
+                            }
+                        }
+                    }
+                }
+            }
+            i += 2u64
+            continue
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// All headings in document order with their 1-based line numbers.
+pub fn parse_outline(text: str) -> Vec<OutlineItem> {
+    let out: Vec<OutlineItem> = []
+    let n = text.len()
+    let ls: u64 = 0
+    let line: u64 = 1u64
+    loop {
+        let le = ls
+        while le < n && text.byte(le) != 10u8 { le += 1u64 }
+        if outline_item_from_line(text[ls..le]) is .Some((level, title)) {
+            out.push(OutlineItem { level, title, line })
+        }
+        if le >= n { break }
+        ls = le + 1u64
+        line += 1u64
+    }
+    out
+}
+
+test "outline finds chapters, sections and subsections with line numbers" {
+    let src = "\\documentclass{report}\n\\begin{document}\n\\chapter{Uno}\nTexto\n\\section{Introducción}\n\\subsection[short]{Detalle \\textbf{fino}}\n\\end{document}\n"
+    let items = parse_outline(src)
+    assert items.len() == 3u64
+    assert items[0].level is .Chapter && items[0].title == "Uno" && items[0].line == 3u64
+    assert items[1].level is .Section && items[1].title == "Introducción" && items[1].line == 5u64
+    assert items[2].level is .Subsection && items[2].title == "Detalle \\textbf{fino}" && items[2].line == 6u64
+    assert items[2].level.indent() == 1u64
+}
+
+test "commented and escaped commands are not headings" {
+    let src = "% \\section{Comentada}\n\\section*{Estrella}\n\\\\section{No}\n\\section{Real}\n"
+    let items = parse_outline(src)
+    assert items.len() == 2u64
+    assert items[0].title == "Estrella" && items[0].line == 2u64
+    assert items[1].title == "Real" && items[1].line == 4u64
+    assert parse_outline("sin secciones\n").len() == 0u64
+}

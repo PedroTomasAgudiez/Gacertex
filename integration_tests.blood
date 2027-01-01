@@ -35,6 +35,21 @@ test "save_to writes the document, clears dirty and records the recent path" {
     }
 }
 
+test "saving with a TeX toolchain queues an automatic compile" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let td = std.r#test.TempDir.with_prefix("gacertex-auto")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let path = td.join("auto.tex")?
+        let .Some(s) = new_state("") else { assert false; return }
+        install_doc(mut s, .None, "Sin título", "Hola GacerTex")
+        s.tex_bin = "C:\\texlive\\2026\\bin\\windows"
+        s.doc.dirty = true
+        assert save_to(mut s, path)
+        assert s.want_compile
+        assert !s.doc.dirty
+    }
+}
+
 test "compile_now builds Spanish text and export_pdf copies the PDF beside it" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("gacertex-compile")?
@@ -57,6 +72,38 @@ test "compile_now builds Spanish text and export_pdf copies the PDF beside it" {
         let target = join_path(dir_label(tex), "espanol.pdf")
         let exported = try { std.sys.Fs.exists(target)? } catch { std.sys.IoError { .. } => false }
         assert exported
+    }
+}
+
+test "sync_forward_now and sync_inverse_now round-trip through real SyncTeX data" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("gacertex-sync")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let tex = td.join("espanol.tex")?
+        std.sys.write_text(tex.clone(), ES_SAMPLE)?
+        let .Some(s) = new_state("") else { assert false; return }
+        s.tex_bin = find_tex_bin()
+        assert s.tex_bin.len() > 0u64
+        install_doc(mut s, .Some(tex.clone()), "espanol.tex", ES_SAMPLE.clone())
+        compile_now(mut s)
+        assert s.compile_status is .Ok
+        assert s.preview.has_pdf
+        goto_line(mut s, 5u64)
+        s.preview.page = 1u64
+        sync_forward_now(mut s)
+        assert s.preview.page == 1u64
+        assert s.toast == "${t(s.lang, .Line)} 5"
+        // Click on the text block on page 1 (top-left big points) and land on the source line.
+        s.sync_page = 1u64
+        s.sync_x = 200.0
+        s.sync_y = 150.0
+        s.editor.selection = ui.doc.Selection { anchor: 0u64, caret: 0u64 }
+        s.want_focus_editor = false
+        sync_inverse_now(mut s)
+        assert s.toast == "${t(s.lang, .Line)} 5"
+        assert s.editor.selection.caret == line_start_offset(ES_SAMPLE, 5u64)
+        assert s.editor.selection.anchor == line_start_offset(ES_SAMPLE, 5u64)
+        assert s.want_focus_editor
     }
 }
 

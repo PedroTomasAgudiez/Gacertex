@@ -21,8 +21,7 @@ namespace gacertex
 }
 
 pub struct Doc {
-    pub book: ui.SharedDocument
-    pub owner: ui.authority.Owner
+    pub textdoc: ui.doc.Document
     pub path: Option<str>
     pub name: str
     pub saved_rev: u64
@@ -49,19 +48,28 @@ pub struct PreviewState {
     pub zoom: f32 = 1.0
     /// Horizontal pan offset in logical points (0 = page left edge at pane left).
     pub pan_x: f32 = 0.0
-    /// Pan offset when the current pointer drag started.
-    pub pan_base: f32 = 0.0
     /// DPI of the bitmap currently uploaded for `image`.
     pub raster_dpi: u64 = 0u64
     pub image: Option<PageImage> = .None
     pub want_raster: bool = false
+    // Pointer press state on the preview page (click = SyncTeX, drag = horizontal pan).
+    pub press_active: bool = false
+    pub press_drag: bool = false
+    pub press_x: f32 = 0.0
+    pub press_y: f32 = 0.0
+    pub press_pan: f32 = 0.0
 }
 
-@derive(Copy, Eq) pub enum PanPhase { Start, Move, End, Cancel }
+@derive(Copy)
+pub struct EditorState {
+    pub selection: ui.doc.Selection = ui.doc.Selection {}
+    pub focused: bool = false
+    pub pressed: bool = false
+    pub press_anchor: u64 = 0u64
+}
 
 pub enum Msg {
     Boot
-    EditDoc(ui.EditorChange)
     MenuToggle
     MenuClose
     Menu(MenuAction)
@@ -80,13 +88,29 @@ pub enum Msg {
     ZoomIn
     ZoomOut
     ZoomReset
-    Pan { phase: PanPhase, dx: f32 }
     PanBy(f32)
     OpenDiag(u64)
     ToggleTheme
     ToggleLang
     CycleEngine
     ToastExpire(u64)
+    // Code editor
+    EditorDown { offset: u64 }
+    EditorMove { offset: u64 }
+    EditorUp
+    EditorFocus
+    EditorBlur
+    EditorText(str)
+    EditorKey { key: ui.KeyIn, mods: ui.Mods }
+    ToggleOutline
+    OpenOutline(u64)
+    FocusEditor
+    // Preview + SyncTeX
+    PreviewDown { x: f32, y: f32 }
+    PreviewMove { x: f32, y: f32 }
+    PreviewUp { x: f32, y: f32 }
+    PreviewCancel
+    SyncForward
 }
 
 pub struct State {
@@ -100,6 +124,7 @@ pub struct State {
     pub doc: Doc
     /// Suggested file name for the save dialog when the document came from a template.
     pub suggested_name: str = ""
+    pub editor: EditorState = EditorState {}
     pub preview: PreviewState = PreviewState {}
     pub diagnostics: Vec<Diagnostic> = []
     pub compile_status: CompileStatus = .Never
@@ -111,6 +136,24 @@ pub struct State {
     pub toast_seq: u64 = 0u64
     pub thumbs: Vec<Option<ui.ImageId>> = []
     pub garbage_image: Option<ui.ImageId> = .None
+    // Syntax / outline cache refreshed by the effects runner when the document revision changes.
+    pub syn_rev: u64 = 18446744073709551615u64
+    pub syn_tokens: Vec<SynToken> = []
+    pub outline: Vec<OutlineItem> = []
+    pub outline_open: bool = false
+    /// Wrap width in characters, mirrored from the viewport by the main loop.
+    pub editor_cols: u64 = 61u64
+    /// Set when the caret moved; the frame loop reveals the caret row inside the editor scroll.
+    pub reveal_caret: bool = false
+    // Pending clipboard / sync requests consumed by the effects runner.
+    pub clip_write: Option<str> = .None
+    pub want_paste: bool = false
+    pub want_sync_forward: bool = false
+    pub want_sync_inverse: bool = false
+    pub sync_page: u64 = 1u64
+    pub sync_x: f32 = 0.0
+    pub sync_y: f32 = 0.0
+    pub want_focus_editor: bool = false
     // Flags consumed once by the effects runner in effects.blood.
     pub want_open_dialog: bool = false
     pub want_save_dialog: bool = false
@@ -126,16 +169,20 @@ pub struct State {
     pub home_reveal: u64 = 0u64
     // TeX Live bin directory once located.
     pub tex_bin: str = ""
-    pub doc_seq: u64 = 0u64
-    /// Last known logical window width, refreshed from the native shell by `run_effects`.
+    /// Last known logical window width, mirrored from the live viewport by the main loop.
     pub win_w: f32 = 1180.0
 }
 
 pub fn new_state(move initial: str) -> Option<State> {
-    let .Some(book) = ui.SharedDocument.new(ui.key("book-0"), initial, ui.doc.HistoryLimit {}, 4u64) else { return .None }
-    let .Some(owner) = book.mount(ui.key("pane-0"), 1u64) else { return .None }
-    let doc = Doc { book, owner, path: .None, name: "", saved_rev: 0u64, dirty: false }
+    let hist = ui.doc.HistoryLimit { edits: 256u64, bytes: 1_048_576u64 }
+    let doc = Doc { textdoc: ui.doc.Document.new(initial, hist), path: .None, name: "", saved_rev: 0u64, dirty: false }
     .Some(State { doc })
+}
+
+/// Node id of the scrollable code editor container (focus target for shortcuts and jumps).
+pub fn editor_lines_id() -> ui.Id {
+    ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("editor_scroll").child("editor_lines")
 }
 
 pub fn menu_rows(view: SheetView) -> u64 {
@@ -184,7 +231,7 @@ pub fn preview_max_pan(s: State) -> f32 {
     std.num.max<f32>(0.0, w - avail)
 }
 
-fn clamp_pan(mut s: State) {
+pub fn clamp_pan(mut s: State) {
     let max_pan = preview_max_pan(s)
     if s.preview.pan_x > max_pan { s.preview.pan_x = max_pan }
     if s.preview.pan_x < 0.0 { s.preview.pan_x = 0.0 }
@@ -221,14 +268,15 @@ pub fn drop_preview_image(mut s: State) {
     s.preview.image = .None
 }
 
-/// Replaces the open document with `text`, resetting preview and diagnostics. Starts on the editor.
+/// Replaces the open document with `text`, resetting editor, preview and diagnostics.
 pub fn install_doc(mut s: State, move path: Option<str>, move name: str, move text: str) {
-    s.doc_seq += 1u64
-    let .Some(book) = ui.SharedDocument.new(ui.key("book-${s.doc_seq}"), text, ui.doc.HistoryLimit {}, 4u64) else { return }
-    let .Some(owner) = book.mount(ui.key("pane-${s.doc_seq}"), 1u64) else { return }
+    let hist = ui.doc.HistoryLimit { edits: 256u64, bytes: 1_048_576u64 }
+    // Normalize CRLF/CR from disk so editor offsets, wrapping and the text document agree.
+    let clean = normalize_paste(text)
     drop_preview_image(mut s)
-    s.doc = Doc { book, owner, path, name, saved_rev: 0u64, dirty: false }
+    s.doc = Doc { textdoc: ui.doc.Document.new(clean, hist), path, name, saved_rev: 0u64, dirty: false }
     s.suggested_name = ""
+    s.editor = EditorState {}
     s.preview = PreviewState {}
     s.diagnostics = []
     s.compile_status = .Never
@@ -237,7 +285,258 @@ pub fn install_doc(mut s: State, move path: Option<str>, move name: str, move te
     s.sheet_open = false
     s.sheet_view = .Menu
     s.compile_after_save = false
+    s.syn_rev = 18446744073709551615u64
+    s.syn_tokens = []
+    s.outline = []
+    s.outline_open = false
+    s.clip_write = .None
+    s.want_paste = false
+    s.want_sync_forward = false
+    s.want_sync_inverse = false
+    s.want_focus_editor = false
+    s.reveal_caret = true
 }
+
+/// Key of the editor's vertical scroll node.
+pub fn editor_scroll_id() -> ui.Id {
+    ui.key("root").child("main").child("edit").child("panes").child("editor_pane").child("editor_scroll")
+}
+
+/// Scrolls the editor pane just enough to keep the caret row visible. Returns `true` when the
+/// scroll offset changed (the caller then repaints the scene).
+pub fn reveal_editor_caret(mut scene: ui.Scene<Msg>, s: State, now_ns: u64) -> bool {
+    if s.screen != .Edit { return false }
+    let id = editor_scroll_id()
+    let .Some(range) = scene.scroll_range_of(id) else { return false }
+    let height = range.height
+    if !(height > 40.0) { return false }
+    let rows = wrap_rows(s.doc.textdoc.text(), s.editor_cols)
+    let (ri, _) = caret_visual(s.doc.textdoc.text(), rows, s.editor.selection.caret)
+    let top = 8.0 + ri.to_f32() * EDITOR_LINE_H
+    let bottom = top + EDITOR_LINE_H
+    let cur = scene.scroll_of(id)
+    let margin = std.num.min<f32>(EDITOR_LINE_H * 2.0, height * 0.25)
+    let target = if top - margin < cur {
+        top - margin
+    } else if bottom + margin > cur + height {
+        bottom + margin - height
+    } else {
+        cur
+    }
+    let clamped = std.num.min<f32>(range.most, std.num.max<f32>(0.0, target))
+    let diff = clamped - cur
+    if diff > -0.5 && diff < 0.5 { return false }
+    scene.set_host_scroll(id, clamped, .Settled, now_ns)
+}
+
+// ---------------------------------------------------------------------------
+// Code editor update helpers
+// ---------------------------------------------------------------------------
+
+/// Replaces the current selection with `text` and places the caret at its end.
+fn editor_replace(mut s: State, move text: str) -> bool {
+    let rev = s.doc.textdoc.rev()
+    let res = s.doc.textdoc.apply(rev, .Replace { selection: s.editor.selection, text: move text })
+    if res is .Some(d) {
+        let caret = d.at + d.inserted_len
+        s.editor.selection = ui.doc.Selection { anchor: caret, caret }
+        s.doc.dirty = true
+        s.reveal_caret = true
+        true
+    } else { false }
+}
+
+fn editor_history(mut s: State, redo: bool) -> bool {
+    let rev = s.doc.textdoc.rev()
+    let res = if redo { s.doc.textdoc.apply(rev, .Redo) } else { s.doc.textdoc.apply(rev, .Undo) }
+    if res is .Some(_) {
+        let caret = s.doc.textdoc.last_caret() ?? 0u64
+        s.editor.selection = ui.doc.Selection { anchor: caret, caret }
+        s.doc.dirty = true
+        s.reveal_caret = true
+        true
+    } else { false }
+}
+
+fn editor_selection_text(s: State) -> Option<str> {
+    let sel = s.editor.selection
+    let a = ui.doc.Selection.start(sel)
+    let b = ui.doc.Selection.end(sel)
+    if b <= a { return .None }
+    let text = s.doc.textdoc.text()
+    if b > text.len() { return .None }
+    .Some(text[a..b].clone())
+}
+
+@derive(Copy) enum HStep { Left, Right }
+@derive(Copy) enum EdgeTarget { LineStart, LineEnd, DocStart, DocEnd }
+
+fn ed_move_h(mut s: State, dir: HStep, extend: bool) {
+    let sel = s.editor.selection
+    if !extend && !ui.doc.Selection.is_empty(sel) {
+        let at = match dir {
+            .Left => ui.doc.Selection.start(sel),
+            .Right => ui.doc.Selection.end(sel),
+        }
+        s.editor.selection = ui.doc.Selection { anchor: at, caret: at }
+        return
+    }
+    let caret = {
+        let text = s.doc.textdoc.text()
+        match dir {
+            .Left => move_left(text, sel.caret),
+            .Right => move_right(text, sel.caret),
+        }
+    }
+    let anchor = if extend { sel.anchor } else { caret }
+    s.editor.selection = ui.doc.Selection { anchor, caret }
+}
+
+fn ed_move_v(mut s: State, delta: i64, extend: bool) {
+    let sel = s.editor.selection
+    let target = {
+        let text = s.doc.textdoc.text()
+        let rows = wrap_rows(text, s.editor_cols)
+        move_vertical(text, rows, sel.caret, delta)
+    }
+    let anchor = if extend { sel.anchor } else { target }
+    s.editor.selection = ui.doc.Selection { anchor, caret: target }
+}
+
+fn ed_move_edge(mut s: State, edge: EdgeTarget, extend: bool) {
+    let sel = s.editor.selection
+    let target = {
+        let text = s.doc.textdoc.text()
+        match edge {
+            .DocStart => 0u64,
+            .DocEnd => text.len(),
+            .LineStart => line_home(text, sel.caret),
+            .LineEnd => line_end(text, sel.caret),
+        }
+    }
+    let anchor = if extend { sel.anchor } else { target }
+    s.editor.selection = ui.doc.Selection { anchor, caret: target }
+}
+
+fn ed_delete(mut s: State, forward: bool) {
+    let sel = s.editor.selection
+    if !ui.doc.Selection.is_empty(sel) {
+        let _ = editor_replace(mut s, "")
+        return
+    }
+    let range = {
+        let text = s.doc.textdoc.text()
+        if forward {
+            (sel.caret, move_right(text, sel.caret))
+        } else {
+            (move_left(text, sel.caret), sel.caret)
+        }
+    }
+    if range.1 > range.0 {
+        s.editor.selection = ui.doc.Selection { anchor: range.0, caret: range.1 }
+        let _ = editor_replace(mut s, "")
+    }
+}
+
+fn ed_handle_key(mut s: State, key: ui.KeyIn, mods: ui.Mods) {
+    if mods.cmd {
+        match key {
+            .Char { ch } => {
+                let c = if ch >= 65u32 && ch <= 90u32 { ch + 32u32 } else { ch }
+                if c == 99u32 {
+                    if editor_selection_text(s) is .Some(t) { s.clip_write = .Some(t) }
+                } else if c == 120u32 {
+                    if editor_selection_text(s) is .Some(t) {
+                        s.clip_write = .Some(t)
+                        let _ = editor_replace(mut s, "")
+                    }
+                } else if c == 118u32 {
+                    s.want_paste = true
+                } else if c == 97u32 {
+                    let len = { let text = s.doc.textdoc.text(); text.len() }
+                    s.editor.selection = ui.doc.Selection { anchor: 0u64, caret: len }
+                } else if c == 122u32 {
+                    let _ = editor_history(mut s, false)
+                } else if c == 121u32 {
+                    let _ = editor_history(mut s, true)
+                }
+            }
+            .Home => ed_move_edge(mut s, .DocStart, mods.shift),
+            .End => ed_move_edge(mut s, .DocEnd, mods.shift),
+            .Left => ed_move_edge(mut s, .LineStart, mods.shift),
+            .Right => ed_move_edge(mut s, .LineEnd, mods.shift),
+            .Up => ed_move_edge(mut s, .DocStart, mods.shift),
+            .Down => ed_move_edge(mut s, .DocEnd, mods.shift),
+            _ => {}
+        }
+        return
+    }
+    match key {
+        .Char { ch } => { let _ = editor_replace(mut s, std.text.from_scalar(ch)) }
+        .Space => { let _ = editor_replace(mut s, " ") }
+        .Tab => { let _ = editor_replace(mut s, "  ") }
+        .Enter => { let _ = editor_replace(mut s, "\n") }
+        .Backspace => ed_delete(mut s, false),
+        .Delete => ed_delete(mut s, true),
+        .Left => ed_move_h(mut s, .Left, mods.shift),
+        .Right => ed_move_h(mut s, .Right, mods.shift),
+        .Up => ed_move_v(mut s, -1i64, mods.shift),
+        .Down => ed_move_v(mut s, 1i64, mods.shift),
+        .Home => ed_move_edge(mut s, .LineStart, mods.shift),
+        .End => ed_move_edge(mut s, .LineEnd, mods.shift),
+        .PageUp => ed_move_v(mut s, -12i64, mods.shift),
+        .PageDown => ed_move_v(mut s, 12i64, mods.shift),
+        .Escape => {
+            let c = s.editor.selection.caret
+            s.editor.selection = ui.doc.Selection { anchor: c, caret: c }
+        }
+        _ => {}
+    }
+}
+
+/// Normalizes CRLF/CR to LF and drops control characters other than tab/newline.
+pub fn normalize_paste(raw: str) -> str {
+    let out = ""
+    let n = raw.len()
+    let i: u64 = 0
+    while i < n {
+        let c = raw.byte(i)
+        if c == 13u8 {
+            if i + 1u64 < n && raw.byte(i + 1u64) == 10u8 { i += 2u64 } else { i += 1u64 }
+            out.push("\n")
+            continue
+        }
+        if c < 32u8 && c != 10u8 && c != 9u8 {
+            i += 1u64
+            continue
+        }
+        let end = std.num.min<u64>(n, i + utf8_len(c))
+        out.push(raw[i..end])
+        i = end
+    }
+    out
+}
+
+/// Inserts pasted clipboard text at the editor selection.
+pub fn editor_paste_text(mut s: State, move raw: str) {
+    let clean = normalize_paste(raw)
+    let _ = editor_replace(mut s, move clean)
+}
+
+/// Moves the editor caret to the start of 1-based `line` and focuses the editor.
+pub fn goto_line(mut s: State, line: u64) {
+    let at = {
+        let text = s.doc.textdoc.text()
+        std.num.min<u64>(line_start_offset(text, line), text.len())
+    }
+    s.editor.selection = ui.doc.Selection { anchor: at, caret: at }
+    s.want_focus_editor = true
+    s.reveal_caret = true
+}
+
+// ---------------------------------------------------------------------------
+// Requests and navigation
+// ---------------------------------------------------------------------------
 
 fn request_new(mut s: State, kind: TemplateKind) {
     if s.screen == .Edit && s.doc.dirty {
@@ -284,15 +583,6 @@ fn request_export(mut s: State) {
     }
 }
 
-fn goto_diagnostic(mut s: State, i: u64) {
-    if i >= s.diagnostics.len() { return }
-    let line = s.diagnostics[i].line
-    if line == 0u64 { return }
-    let off = line_start_offset(s.doc.book.text(), line)
-    let rev = s.doc.book.rev()
-    let _ = s.doc.book.position(s.doc.owner, rev, ui.doc.Selection { anchor: off, caret: off }, 0.0)
-}
-
 fn schedule_sheet_reveal(view: SheetView, mut cmds: ui.Cmds<Msg>) {
     let n = menu_rows(view)
     for i in 0..n {
@@ -307,6 +597,10 @@ fn schedule_home_reveal(s: State, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+
 pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let old_seq = s.toast_seq
     match move msg {
@@ -314,11 +608,6 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
             if s.screen == .Home {
                 s.home_reveal = 0u64
                 schedule_home_reveal(s, mut cmds)
-            }
-        }
-        .EditDoc(change) => {
-            if s.doc.book.apply_change(change) is .Some(_) {
-                s.doc.dirty = true
             }
         }
         .MenuToggle => {
@@ -465,22 +754,17 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
             s.preview.pan_x = 0.0
             refresh_zoom_raster(mut s)
         }
-        .Pan { phase, dx } => {
-            match phase {
-                .Start => s.preview.pan_base = s.preview.pan_x,
-                .Move | .End | .Cancel => {
-                    let target = s.preview.pan_base - dx
-                    let max_pan = preview_max_pan(s)
-                    s.preview.pan_x = if target < 0.0 { 0.0 } else if target > max_pan { max_pan } else { target }
-                }
-            }
-        }
         .PanBy(dx) => {
             let target = s.preview.pan_x + dx
             let max_pan = preview_max_pan(s)
             s.preview.pan_x = if target < 0.0 { 0.0 } else if target > max_pan { max_pan } else { target }
         }
-        .OpenDiag(i) => goto_diagnostic(mut s, i),
+        .OpenDiag(i) => {
+            if i < s.diagnostics.len() {
+                let line = s.diagnostics[i].line
+                if line > 0u64 { goto_line(mut s, line) }
+            }
+        }
         .ToggleTheme => {
             s.theme = s.theme.toggled()
             s.want_prefs_save = true
@@ -496,12 +780,108 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
         .ToastExpire(seq) => {
             if seq == s.toast_seq { s.toast = "" }
         }
+        .EditorDown { offset } => {
+            s.editor.pressed = true
+            s.editor.press_anchor = offset
+            s.editor.selection = ui.doc.Selection { anchor: offset, caret: offset }
+            s.editor.focused = true
+            s.reveal_caret = true
+            cmds.focus(editor_lines_id())
+        }
+        .EditorMove { offset } => {
+            if s.editor.pressed {
+                s.editor.selection = ui.doc.Selection { anchor: s.editor.press_anchor, caret: offset }
+                s.reveal_caret = true
+            }
+        }
+        .EditorUp => s.editor.pressed = false,
+        .EditorFocus => s.editor.focused = true,
+        .EditorBlur => {
+            s.editor.focused = false
+            s.editor.pressed = false
+        }
+        .EditorText(text) => {
+            let _ = editor_replace(mut s, move text)
+            s.editor.focused = true
+        }
+        .EditorKey { key, mods } => {
+            ed_handle_key(mut s, key, mods)
+            s.reveal_caret = true
+        }
+        .ToggleOutline => s.outline_open = !s.outline_open,
+        .OpenOutline(i) => {
+            if i < s.outline.len() {
+                let line = s.outline[i].line
+                goto_line(mut s, line)
+            }
+        }
+        .FocusEditor => {
+            s.editor.focused = true
+            cmds.focus(editor_lines_id())
+        }
+        .PreviewDown { x, y } => {
+            s.preview.press_active = true
+            s.preview.press_drag = false
+            s.preview.press_x = x
+            s.preview.press_y = y
+            s.preview.press_pan = s.preview.pan_x
+        }
+        .PreviewMove { x, y } => {
+            if s.preview.press_active {
+                let dx = x - s.preview.press_x
+                if dx > 3.0 || dx < -3.0 { s.preview.press_drag = true }
+                let max_pan = preview_max_pan(s)
+                if max_pan > 0.0 {
+                    let target = s.preview.press_pan - dx
+                    s.preview.pan_x = if target < 0.0 { 0.0 } else if target > max_pan { max_pan } else { target }
+                }
+            }
+        }
+        .PreviewUp { x, y } => {
+            if s.preview.press_active && !s.preview.press_drag && s.preview.has_pdf {
+                if s.preview.image is .Some(pg) {
+                    let (sw, sh) = preview_display_size(pg, s.preview.zoom, s.win_w)
+                    let dpi = if pg.dpi > 0u64 { pg.dpi.to_f32() } else { 144.0 }
+                    let page_w = pg.w.to_f32() * 72.0 / dpi
+                    let page_h = pg.h.to_f32() * 72.0 / dpi
+                    let cx = if x < 0.0 { 0.0 } else if x > sw { sw } else { x }
+                    let cy = if y < 0.0 { 0.0 } else if y > sh { sh } else { y }
+                    if sw > 0.0 && sh > 0.0 {
+                        s.sync_page = s.preview.page
+                        s.sync_x = cx / sw * page_w
+                        s.sync_y = cy / sh * page_h
+                        s.want_sync_inverse = true
+                    }
+                }
+            }
+            s.preview.press_active = false
+            s.preview.press_drag = false
+        }
+        .PreviewCancel => {
+            s.preview.press_active = false
+            s.preview.press_drag = false
+        }
+        .SyncForward => {
+            if s.screen == .Edit {
+                if s.doc.path is .None {
+                    set_toast(mut s, t(s.lang, .SaveFirst))
+                } else if !s.preview.has_pdf {
+                    set_toast(mut s, t(s.lang, .SyncFail))
+                } else {
+                    s.want_sync_forward = true
+                }
+            }
+        }
     }
     if s.toast_seq != old_seq {
         cmds.after(std.time.millis(2800), .ToastExpire(s.toast_seq))
     }
     move cmds
 }
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
 
 test "two_digits pads only single digits" {
     assert two_digits(0u64) == "00"
@@ -545,11 +925,15 @@ test "zooming past 100 percent allows dragging and wheeling the page horizontall
     assert s.preview.want_raster
     let max_pan = preview_max_pan(s)
     assert max_pan > 150.0
-    let _ = app_on(mut s, Msg.Pan { phase: .Start, dx: 0.0 }, ui.Cmds.new<Msg>())
-    let _ = app_on(mut s, Msg.Pan { phase: .Move, dx: -80.0 }, ui.Cmds.new<Msg>())
+    // Press, drag left by 80 pt, release: the page follows the pointer, no click-sync.
+    let _ = app_on(mut s, Msg.PreviewDown { x: 200.0, y: 100.0 }, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.PreviewMove { x: 120.0, y: 100.0 }, ui.Cmds.new<Msg>())
     assert s.preview.pan_x > 79.0 && s.preview.pan_x < 81.0
-    let _ = app_on(mut s, Msg.Pan { phase: .Move, dx: -5000.0 }, ui.Cmds.new<Msg>())
+    assert s.preview.press_drag
+    let _ = app_on(mut s, Msg.PreviewMove { x: 0.0 - 5000.0, y: 100.0 }, ui.Cmds.new<Msg>())
     assert s.preview.pan_x == max_pan
+    let _ = app_on(mut s, Msg.PreviewUp { x: 0.0 - 5000.0, y: 100.0 }, ui.Cmds.new<Msg>())
+    assert !s.want_sync_inverse
     let _ = app_on(mut s, Msg.PanBy(-1.0e6), ui.Cmds.new<Msg>())
     assert s.preview.pan_x == 0.0
     let _ = app_on(mut s, Msg.PanBy(40.0), ui.Cmds.new<Msg>())
@@ -567,6 +951,23 @@ test "zooming past 100 percent allows dragging and wheeling the page horizontall
     assert s.preview.zoom == 4.0
 }
 
+test "a click on the preview page requests an inverse SyncTeX lookup in page points" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.win_w = 1180.0
+    s.preview.has_pdf = true
+    s.preview.page = 1u64
+    s.preview.image = .Some(PageImage { id: ui.ImageId { raw: 1u32 }, w: 1190u64, h: 1684u64, dpi: 144u64 })
+    let (sw, sh) = preview_display_size(s.preview.image ?? PageImage { id: ui.ImageId { raw: 0u32 }, w: 0u64, h: 0u64, dpi: 144u64 }, 1.0, 1180.0)
+    let _ = app_on(mut s, Msg.PreviewDown { x: sw * 0.5, y: sh * 0.25 }, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.PreviewMove { x: sw * 0.5 + 1.0, y: sh * 0.25 }, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.PreviewUp { x: sw * 0.5 + 1.0, y: sh * 0.25 }, ui.Cmds.new<Msg>())
+    assert s.want_sync_inverse
+    assert s.sync_page == 1u64
+    // A4 is 595.28 x 841.89 big points; the click maps to the middle of the width, quarter height.
+    assert s.sync_x > 290.0 && s.sync_x < 305.0
+    assert s.sync_y > 200.0 && s.sync_y < 220.0
+}
+
 test "new state starts on home and is closable to welcome" {
     let .Some(s) = new_state("hola") else { assert false; return }
     assert s.screen == .Home
@@ -581,8 +982,9 @@ test "new document installs template and marks workspace" {
     let _ = app_on(mut s, Msg.NewDoc, move cmds)
     assert s.screen == .Edit
     assert s.doc.dirty == false
-    assert s.doc.book.text().contains("\\documentclass")
+    assert s.doc.textdoc.text().contains("\\documentclass")
     assert s.doc.path is .None
+    assert s.editor.selection.caret == 0u64
 }
 
 test "theme, language and engine cycle through app_on" {
@@ -626,14 +1028,120 @@ test "document with a path queues a compile and export needs a pdf" {
     assert s.toast == t(s.lang, .ErrorNoPdf)
 }
 
-test "opening a diagnostic moves the editor selection to its line" {
+test "opening a diagnostic moves the editor caret to its line and focuses it" {
     let .Some(s) = new_state("") else { assert false; return }
     install_doc(mut s, .None, "Sin título", "uno\ndos\ntres")
     s.diagnostics = [Diagnostic { severity: .Error, line: 2u64, message: "fallo" }]
     let _ = app_on(mut s, Msg.OpenDiag(0u64), ui.Cmds.new<Msg>())
-    let .Some(pane) = s.doc.book.session(s.doc.owner) else { assert false; return }
-    assert pane.selection.caret == 4u64
-    assert pane.selection.anchor == 4u64
+    assert s.editor.selection.caret == 4u64
+    assert s.editor.selection.anchor == 4u64
+    assert s.want_focus_editor
+}
+
+test "outline items jump to their source line" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "\\section{Uno}\ntexto\n\\subsection{Dos}\n")
+    s.outline = parse_outline(s.doc.textdoc.text())
+    assert s.outline.len() == 2u64
+    let _ = app_on(mut s, Msg.ToggleOutline, ui.Cmds.new<Msg>())
+    assert s.outline_open
+    let _ = app_on(mut s, Msg.OpenOutline(1u64), ui.Cmds.new<Msg>())
+    assert s.editor.selection.caret == 20u64
+    assert s.want_focus_editor
+}
+
+test "typing text replaces the selection, marks dirty and supports undo/redo" {
+    let .Some(s) = new_state("hola") else { assert false; return }
+    s.screen = .Edit
+    s.editor.selection = ui.doc.Selection { anchor: 0u64, caret: 4u64 }
+    let _ = app_on(mut s, Msg.EditorText("adios"), ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "adios"
+    assert s.doc.dirty
+    assert s.editor.selection.caret == 5u64 && s.editor.selection.anchor == 5u64
+    let _ = app_on(mut s, Msg.EditorKey { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "hola"
+    let _ = app_on(mut s, Msg.EditorKey { key: .Char { ch: 'y' }, mods: ui.Mods { cmd: true } }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "adios"
+}
+
+test "enter, tab, backspace and delete edit the document around the caret" {
+    let .Some(s) = new_state("ab") else { assert false; return }
+    s.screen = .Edit
+    s.editor.selection = ui.doc.Selection { anchor: 1u64, caret: 1u64 }
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Enter, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "a\nb"
+    assert s.editor.selection.caret == 2u64
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Tab, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "a\n  b"
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Backspace, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Backspace, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "a\nb"
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Delete, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "a\n"
+}
+
+test "arrows, home/end and shift-selection move the caret" {
+    let .Some(s) = new_state("uno\ndos") else { assert false; return }
+    s.screen = .Edit
+    s.editor_cols = 60u64
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Right, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Right, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.caret == 2u64
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Down, mods: ui.Mods { shift: true } }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.anchor == 2u64
+    assert s.editor.selection.caret == 6u64
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.End, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.caret == 7u64
+    assert s.editor.selection.anchor == 7u64
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Home, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.caret == 4u64
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Escape, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.anchor == 4u64
+    // Ctrl+A selects everything; copy stages clipboard text; cut removes it.
+    let _ = app_on(mut s, Msg.EditorKey { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.anchor == 0u64 && s.editor.selection.caret == 7u64
+    let _ = app_on(mut s, Msg.EditorKey { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } }, ui.Cmds.new<Msg>())
+    assert s.clip_write == .Some("uno\ndos")
+    let _ = app_on(mut s, Msg.EditorKey { key: .Char { ch: 'x' }, mods: ui.Mods { cmd: true } }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == ""
+    assert s.clip_write == .Some("uno\ndos")
+}
+
+test "mouse press, drag and release select a range in the editor" {
+    let .Some(s) = new_state("hola mundo") else { assert false; return }
+    s.screen = .Edit
+    let _ = app_on(mut s, Msg.EditorDown { offset: 2u64 }, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.EditorMove { offset: 7u64 }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.anchor == 2u64 && s.editor.selection.caret == 7u64
+    let _ = app_on(mut s, Msg.EditorUp, ui.Cmds.new<Msg>())
+    assert !s.editor.pressed
+    let _ = app_on(mut s, Msg.EditorMove { offset: 9u64 }, ui.Cmds.new<Msg>())
+    assert s.editor.selection.caret == 7u64
+}
+
+test "pasted text is normalized to LF and stripped of control characters" {
+    assert normalize_paste("a\r\nb\rc\u{0007}d\te") == "a\nb\ncd\te"
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    editor_paste_text(mut s, "uno\r\ndos")
+    assert s.doc.textdoc.text() == "uno\ndos"
+    assert s.editor.selection.caret == 7u64
+    let _ = app_on(mut s, Msg.EditorKey { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } }, ui.Cmds.new<Msg>())
+    assert s.want_paste
+}
+
+test "sync forward requires a saved compiled document" {
+    let .Some(s) = new_state("") else { assert false; return }
+    let _ = app_on(mut s, Msg.NewDoc, ui.Cmds.new<Msg>())
+    let _ = app_on(mut s, Msg.SyncForward, ui.Cmds.new<Msg>())
+    assert !s.want_sync_forward
+    assert s.toast == t(s.lang, .SaveFirst)
+    s.doc.path = .Some("C:\\docs\\uno.tex")
+    let _ = app_on(mut s, Msg.SyncForward, ui.Cmds.new<Msg>())
+    assert s.toast == t(s.lang, .SyncFail)
+    s.preview.has_pdf = true
+    let _ = app_on(mut s, Msg.SyncForward, ui.Cmds.new<Msg>())
+    assert s.want_sync_forward
 }
 
 test "page navigation clamps to the document and requests a raster" {

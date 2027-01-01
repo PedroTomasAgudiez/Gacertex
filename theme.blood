@@ -63,6 +63,11 @@ pub struct Palette {
     pub shadow: ui.Color
     pub scrim: ui.Color
     pub code_ink: ui.Color
+    // Syntax highlighting inks for the code editor.
+    pub syn_command: ui.Color
+    pub syn_math: ui.Color
+    pub syn_comment: ui.Color
+    pub syn_brace: ui.Color
 }
 
 @budget(max_heap_allocs: 0)
@@ -85,7 +90,11 @@ pub fn palette(kind: ThemeKind) -> Palette {
             inverse_hairline: hex(0x2b2b2b)
             shadow: ui.Color.from_rgb(0x000000, 0.14)
             scrim: ui.Color.from_rgb(0x000000, 0.14)
-            code_ink: hex(0x111111)
+            code_ink: hex(0x161616)
+            syn_command: hex(0x000000)
+            syn_math: hex(0x2f5d8a)
+            syn_comment: hex(0x8c8c8c)
+            syn_brace: hex(0x7a7a7a)
         },
         .Ink => Palette {
             bg: hex(0x0a0a0a)
@@ -102,9 +111,19 @@ pub fn palette(kind: ThemeKind) -> Palette {
             inverse_hairline: hex(0xb4b4b4)
             shadow: ui.Color.from_rgb(0x000000, 0.55)
             scrim: ui.Color.from_rgb(0x000000, 0.35)
-            code_ink: hex(0xf0f0f0)
+            code_ink: hex(0xe8e8e8)
+            syn_command: hex(0xffffff)
+            syn_math: hex(0x8fb8ea)
+            syn_comment: hex(0x7d7d7d)
+            syn_brace: hex(0x8c8c8c)
         },
     }
+}
+
+/// Soft monochrome background tint behind selected text in the code editor.
+@budget(max_heap_allocs: 0)
+pub fn selection_tint(p: Palette) -> ui.Color {
+    ui.Color.over_srgb(p.paper, p.ink, 0.16)
 }
 
 /// UI/body font at `size` pt.

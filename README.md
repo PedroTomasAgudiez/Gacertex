@@ -19,17 +19,29 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 
 ### Funciones
 
+- **Editor de código con resaltado LaTeX**: números de línea, resaltado de comandos, llaves,
+  matemáticas y comentarios, ajuste de línea, selección con el ratón, portapapeles
+  (`Ctrl+C`/`X`/`V`/`A`) y deshacer/rehacer (`Ctrl+Z`/`Ctrl+Y`). El botón *Esquema* de la cabecera
+  del editor despliega el índice de secciones; al hacer clic en una entrada, el cursor salta a esa
+  línea y el editor se desplaza hasta mostrarla.
 - **Editor + vista previa** en dos paneles: escribes a la izquierda y ves la página compilada a la
   derecha, con navegación de páginas y zoom del 45 % al 400 %. El 100 % ajusta la página al ancho
   del panel; al ampliar más, la página se puede arrastrar con el ratón (o desplazar en horizontal
   con el trackpad/rueda) y una barra fina indica la porción visible. Al hacer clic en el porcentaje
   se vuelve al 100 %.
-- **Compilación con `latexmk`**: por defecto `latexmk -pdf` (pdflatex con UTF-8/T1), probado con
-  texto en español (tildes, eñes, `¿¡`, comillas angulares y `babel` en español). También puedes
-  cambiar a `latexmk -xelatex` o `latexmk -lualatex` desde el menú.
+- **Compilación con `latexmk` y compilación automática al guardar**: por defecto
+  `latexmk -pdf` (pdflatex con UTF-8/T1), probado con texto en español (tildes, eñes, `¿¡`,
+  comillas angulares y `babel` en español). También puedes cambiar a `latexmk -xelatex` o
+  `latexmk -lualatex` desde el menú. Al guardar un documento con TeX Live disponible se recompila
+  automáticamente y se actualizan diagnósticos y vista previa.
+- **SyncTeX bidireccional**: con un documento guardado y compilado, el botón *SyncTeX* de la
+  cabecera de la vista previa salta a la página correspondiente a la línea del cursor (búsqueda
+  directa); un clic sobre la página de la vista previa lleva el cursor a la línea fuente que
+  corresponde a ese punto (búsqueda inversa) y la hace visible en el editor.
 - **Diagnósticos clicables**: el registro de LaTeX se analiza en busca de errores
   (`archivo:línea: mensaje`), errores `!` y avisos (referencias, cajas *overfull/underfull*). Al
-  hacer clic en una fila, el cursor del editor salta a esa línea.
+  hacer clic en una fila, el cursor del editor salta a esa línea y el editor se desplaza hasta
+  mostrarla.
 - **Plantillas bilingües**: artículo, informe y carta, en español o inglés según el idioma activo.
 - **Dos temas**: *Papel* (claro) y *Tinta* (oscuro). La barra inferior del menú usa el contraste
   invertido de cada tema (negra en Papel, gris clara en Tinta) y el menú desplegado siempre usa la
@@ -50,24 +62,29 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
 |---|---|
 | ![Menu](docs/screenshots/menu.png) | ![Templates](docs/screenshots/templates.png) |
 
-| Espacio de trabajo (tinta) | Diagnósticos |
+| Espacio de trabajo (papel) | Diagnósticos |
 |---|---|
-| ![Workspace ink](docs/screenshots/editor-dark.png) | ![Diagnostics](docs/screenshots/diagnostics.png) |
+| ![Workspace paper](docs/screenshots/editor-light.png) | ![Diagnostics](docs/screenshots/diagnostics.png) |
+
+| Espacio de trabajo (tinta) | Esquema de secciones |
+|---|---|
+| ![Workspace ink](docs/screenshots/editor-dark.png) | ![Outline](docs/screenshots/outline.png) |
 
 ### Requisitos
 
 - Windows 10/11 x86-64.
 - [Blood](https://github.com/anomalyco/blood) 0.0.30 o posterior, con LLVM/Clang y las bibliotecas
   MSVC/Windows SDK (consulta [docs/windows-bootstrap.md](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md)).
-- [TeX Live](https://tug.org/texlive/) con `latexmk`, `pdftoppm` y `pdfinfo` en el `PATH` (probado
-  con TeX Live 2026). GacerTex también busca `latexmk.exe` en `C:\texlive\<año>\bin\windows`.
+- [TeX Live](https://tug.org/texlive/) con `latexmk`, `pdftoppm`, `pdfinfo` y `synctex` en el
+  `PATH` (probado con TeX Live 2026). GacerTex también busca `latexmk.exe` en
+  `C:\texlive\<año>\bin\windows`.
 
 ### Ejecutar
 
 Desde la raíz del repositorio:
 
 ```powershell
-blood test                                   # 42 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 69 pruebas (incluye compilación real con TeX Live)
 blood check && blood lint                    # 0 hallazgos
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
@@ -90,11 +107,17 @@ para ver el flujo completo.
   la zona visible o `Esc` la cierran:
   `01 Nuevo documento · 02 Abrir archivo · 03 Guardar · 04 Compilar · 05 Exportar PDF ·
   06 Plantillas · 07 Motor · 08 Tema · 09 Idioma`.
+- **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
+  editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
+  editor se desplaza para mantener visible el cursor.
 - **Vista previa**: `−` y `+` cambian el zoom en pasos del 15 % (hasta 400 %); con más del 100 %
   puedes arrastrar la página horizontalmente o usar un gesto horizontal del trackpad; hacer clic en
   el porcentaje restablece el 100 % (ajuste al ancho). La calidad de rasterizado sube con el zoom.
-- **Atajos**: `Ctrl+N` nuevo, `Ctrl+O` abrir, `Ctrl+S` guardar, `Ctrl+Enter` compilar, `Esc` cerrar
-  el menú.
+  El botón *SyncTeX* hace búsqueda directa desde la línea del cursor; un clic sin arrastrar sobre
+  la página hace búsqueda inversa hacia la línea fuente.
+- **Atajos**: `Ctrl+N` nuevo, `Ctrl+O` abrir, `Ctrl+S` guardar y recompilar, `Ctrl+Enter`
+  compilar, `Ctrl+Z`/`Ctrl+Y` deshacer/rehacer, `Ctrl+C`/`X`/`V`/`A` portapapeles, `Esc` cerrar el
+  menú.
 - **Exportar PDF** copia el PDF compilado junto al `.tex` con el mismo nombre.
 - Si el documento tiene cambios sin guardar, las acciones que lo reemplazarían muestran el aviso
   «Guarda los cambios antes de continuar».
@@ -102,32 +125,40 @@ para ver el flujo completo.
 ### Cómo está hecho
 
 - `main.blood`: bucle propio sobre `ui.Scene`/`ui.Window` (necesario para subir páginas PDF a la
-  GPU y alternar el tema nativo), reloj de pared para los temporizadores y flags de desarrollo.
-- `state.blood`: `State`, `Msg`, `MenuAction` y la función pura `app_on`.
-- `views.blood`: dibujo declarativo (cabecera, portada, hoja inferior, editor, vista previa,
-  diagnósticos, avisos).
+  GPU y alternar el tema nativo), reloj de pared para los temporizadores, desplazamiento del editor
+  hasta el cursor y flags de desarrollo.
+- `state.blood`: `State`, `Msg`, `MenuAction`, la función pura `app_on`, el modelo del editor
+  (selección, teclado, portapapeles, esquema, SyncTeX) y `reveal_editor_caret`.
+- `views.blood`: dibujo declarativo (cabecera, portada, hoja inferior, paneles, esquema, vista
+  previa, diagnósticos, avisos).
+- `editor_view.blood` + `editor_core.blood`: editor de código propio (filas ajustadas, números de
+  línea, resaltado por tokens, selección y cursor) y matemáticas puras de ajuste/cursor sobre
+  `ui.doc.Document`.
+- `latex_syntax.blood` + `latex_outline.blood`: tokenizador LaTeX y analizador de secciones.
 - `effects.blood`: fuentes, preferencias, diálogos nativos (`ui.desktop`), guardar/abrir/exportar,
-  compilación síncrona con `latexmk` y rasterizado con `pdftoppm` + `image.decode` + subida GPU.
+  compilación síncrona con `latexmk`, compilación automática al guardar, rasterizado con
+  `pdftoppm` + `image.decode` + subida GPU y SyncTeX (`synctex view`/`edit`).
 - `theme.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`, `latex_templates.blood`,
-  `settings.blood`: paleta y tipografía, textos ES/EN, argumentos de `latexmk`, analizador de
-  registros, plantillas y códec de preferencias.
+  `settings.blood`: paleta y tipografía, textos ES/EN, argumentos de `latexmk`/SyncTeX, analizador
+  de registros, plantillas y códec de preferencias.
 
 Pruebas: `ui_tests.blood` conduce la interfaz real sin ventana (`ui.FakeShell` + `ui.OutlineText`)
-y `integration_tests.blood` compila documentos reales con TeX Live en directorios temporales.
+y `integration_tests.blood` compila documentos reales con TeX Live en directorios temporales y
+comprueba guardado, compilación y SyncTeX de ida y vuelta.
 
 #### Flags de desarrollo
 
-`--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--menu`, `--templates`, `--ink`,
-`--en`, `--fresh` (ignora los ajustes guardados), `--hover <x> <y>` (simula el puntero para
-capturas), `--zoom <pct>` y `--pan <pt>` (vista previa ampliada). Se usaron para generar las
-imágenes de `docs/screenshots`.
+`--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--menu`,
+`--templates`, `--ink`, `--en`, `--fresh` (ignora los ajustes guardados), `--hover <x> <y>` (simula
+el puntero para capturas), `--zoom <pct>` y `--pan <pt>` (vista previa ampliada). Se usaron para
+generar las imágenes de `docs/screenshots`.
 
 ### Estado y siguientes pasos
 
-GacerTex está en fase inicial (v0.1.0). Esta primera versión cubre el flujo completo de edición,
-compilación, diagnóstico y vista previa con la estética editorial. Siguientes pasos previstos:
-resaltado de sintaxis LaTeX y números de línea, índice de secciones, compilación automática al
-guardar, SyncTeX (ir y volver entre fuente y PDF) y proyectos multi-archivo.
+GacerTex está en desarrollo (v0.2.0). Esta versión cubre el editor avanzado (resaltado LaTeX con
+números de línea, esquema de secciones, compilación automática al guardar y SyncTeX bidireccional),
+la compilación, los diagnósticos y la vista previa con la estética editorial. Siguiente paso
+previsto: proyectos multi-archivo (`\input`/`\include` y varios documentos por carpeta).
 
 ### Créditos y licencia
 
@@ -149,16 +180,24 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 
 ### Features
 
+- **LaTeX code editor with syntax highlighting**: line numbers, highlighting for commands,
+  braces, math and comments, soft wrap, mouse selection, clipboard (`Ctrl+C`/`X`/`V`/`A`) and
+  undo/redo (`Ctrl+Z`/`Ctrl+Y`). The *Outline* button in the editor header opens the section
+  outline; clicking an entry jumps to that line and scrolls the editor to reveal it.
 - **Editor + preview** in two panes: write on the left, see the compiled page on the right, with
   page navigation and zoom from 45 % to 400 %. 100 % fits the page to the pane width; beyond that
   the page can be dragged with the mouse (or scrolled horizontally with a trackpad/wheel) and a
   thin bar shows the visible slice. Clicking the percentage returns to 100 %.
-- **Builds with `latexmk`**: defaults to `latexmk -pdf` (pdflatex with UTF-8/T1), tested with
-  Spanish text (accents, ñ, `¿¡`, angle quotes and Spanish `babel`). Switch to `latexmk -xelatex`
-  or `latexmk -lualatex` from the menu.
+- **`latexmk` builds and build on save**: defaults to `latexmk -pdf` (pdflatex with UTF-8/T1),
+  tested with Spanish text (accents, ñ, `¿¡`, angle quotes and Spanish `babel`). Switch to
+  `latexmk -xelatex` or `latexmk -lualatex` from the menu. Saving a document with TeX Live
+  available rebuilds automatically and refreshes diagnostics and preview.
+- **Two-way SyncTeX**: with a saved, compiled document, the *SyncTeX* button in the preview header
+  jumps to the page matching the caret line (forward search); clicking the preview page moves the
+  caret to the matching source line (inverse search) and reveals it in the editor.
 - **Clickable diagnostics**: the LaTeX transcript is parsed for errors (`file:line: message`),
   `!` errors and warnings (references, overfull/underfull boxes). Clicking a row moves the editor
-  caret to that line.
+  caret to that line and scrolls the editor to reveal it.
 - **Bilingual templates**: article, report and letter, in Spanish or English following the active
   language.
 - **Two themes**: *Paper* (light) and *Ink* (dark). The bottom menu bar uses each theme's inverted
@@ -175,15 +214,15 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 - Windows 10/11 x86-64.
 - [Blood](https://github.com/anomalyco/blood) 0.0.30 or newer with LLVM/Clang and the MSVC/Windows
   SDK libraries (see [docs/windows-bootstrap.md](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md)).
-- [TeX Live](https://tug.org/texlive/) with `latexmk`, `pdftoppm` and `pdfinfo` on `PATH` (tested
-  with TeX Live 2026). GacerTex also probes `C:\texlive\<year>\bin\windows`.
+- [TeX Live](https://tug.org/texlive/) with `latexmk`, `pdftoppm`, `pdfinfo` and `synctex` on
+  `PATH` (tested with TeX Live 2026). GacerTex also probes `C:\texlive\<year>\bin\windows`.
 
 ### Run
 
 From the repository root:
 
 ```powershell
-blood test                                   # 42 tests (includes real TeX Live compilation)
+blood test                                   # 69 tests (includes real TeX Live compilation)
 blood check && blood lint                    # 0 findings
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
@@ -206,10 +245,16 @@ Open `examples/articulo.tex` from the home view, or run
   pressing `Esc` closes it:
   `01 New document · 02 Open file · 03 Save · 04 Typeset · 05 Export PDF · 06 Templates ·
   07 Engine · 08 Theme · 09 Language`.
+- **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
+  caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
+  caret visible.
 - **Preview**: `−` and `+` change zoom in 15 % steps (up to 400 %); past 100 % you can drag the page
   horizontally or use a horizontal trackpad gesture; clicking the percentage resets to 100 % (fit
-  to pane width). Raster resolution follows the zoom so text stays sharp.
-- **Shortcuts**: `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Enter` typeset, `Esc` close menu.
+  to pane width). Raster resolution follows the zoom so text stays sharp. The *SyncTeX* button does
+  forward search from the caret line; a plain click on the page does inverse search to the source
+  line.
+- **Shortcuts**: `Ctrl+N` new, `Ctrl+O` open, `Ctrl+S` save and rebuild, `Ctrl+Enter` typeset,
+  `Ctrl+Z`/`Ctrl+Y` undo/redo, `Ctrl+C`/`X`/`V`/`A` clipboard, `Esc` close menu.
 - **Export PDF** copies the compiled PDF next to the `.tex` with the same name.
 - Replacing a document with unsaved changes is refused with the notice “Save your changes before
   continuing”.
@@ -217,30 +262,39 @@ Open `examples/articulo.tex` from the home view, or run
 ### How it is built
 
 - `main.blood`: a custom loop over `ui.Scene`/`ui.Window` (needed to upload PDF pages to the GPU
-  and switch the native theme), a wall clock for timers and development flags.
-- `state.blood`: `State`, `Msg`, `MenuAction` and the pure `app_on` update.
-- `views.blood`: declarative drawing (header, home, bottom sheet, editor, preview, diagnostics,
-  toast).
+  and switch the native theme), a wall clock for timers, editor caret scrolling and development
+  flags.
+- `state.blood`: `State`, `Msg`, `MenuAction`, the pure `app_on` update, the editor model
+  (selection, keyboard, clipboard, outline, SyncTeX) and `reveal_editor_caret`.
+- `views.blood`: declarative drawing (header, home, bottom sheet, panes, outline, preview,
+  diagnostics, toast).
+- `editor_view.blood` + `editor_core.blood`: custom code editor (wrapped rows, line numbers,
+  token highlighting, selection and caret) plus pure wrap/caret math over `ui.doc.Document`.
+- `latex_syntax.blood` + `latex_outline.blood`: LaTeX tokenizer and section outline parser.
 - `effects.blood`: fonts, preferences, native dialogs (`ui.desktop`), save/open/export, synchronous
-  `latexmk` builds and `pdftoppm` + `image.decode` + GPU upload rasterization.
+  `latexmk` builds, build on save, `pdftoppm` + `image.decode` + GPU upload rasterization and
+  SyncTeX (`synctex view`/`edit`).
 - `theme.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`, `latex_templates.blood`,
-  `settings.blood`: palette and typography, ES/EN strings, `latexmk` arguments, log parser,
+  `settings.blood`: palette and typography, ES/EN strings, `latexmk`/SyncTeX arguments, log parser,
   templates and preferences codec.
 
 Tests: `ui_tests.blood` drives the real UI headlessly (`ui.FakeShell` + `ui.OutlineText`) and
-`integration_tests.blood` compiles real documents with TeX Live in temporary directories.
+`integration_tests.blood` compiles real documents with TeX Live in temporary directories and checks
+saving, builds and two-way SyncTeX.
 
 #### Development flags
 
-`--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--menu`, `--templates`, `--ink`,
-`--en`, `--fresh` (ignore saved preferences), `--hover <x> <y>` (simulate the pointer for captures),
-`--zoom <pct>` and `--pan <pt>` (zoomed preview). They were used to produce `docs/screenshots`.
+`--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--menu`,
+`--templates`, `--ink`, `--en`, `--fresh` (ignore saved preferences), `--hover <x> <y>` (simulate
+the pointer for captures), `--zoom <pct>` and `--pan <pt>` (zoomed preview). They were used to
+produce `docs/screenshots`.
 
 ### Status and roadmap
 
-GacerTex is early software (v0.1.0). This first version covers the full edit, compile, diagnose and
-preview loop with the editorial look. Planned next: LaTeX syntax highlighting and line numbers, a
-section outline, build on save, SyncTeX (source ↔ PDF jumps) and multi-file projects.
+GacerTex is in development (v0.2.0). This version covers the advanced editor (LaTeX highlighting
+with line numbers, section outline, build on save and two-way SyncTeX), builds, diagnostics and
+preview with the editorial look. Planned next: multi-file projects (`\input`/`\include` and
+several documents per folder).
 
 ### Credits and license
 
