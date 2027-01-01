@@ -7,7 +7,7 @@ Package {
         product: "GacerTex"
         description: "LaTeX editor for Windows"
         company: "GacerTex"
-        copyright: "MIT License"
+        copyright: "Copyright (C) 2027 Pedro Tomás Agudiez - GPL-3.0-only"
     }
     // GUI subsystem: do not allocate a console window when launched from Explorer or a terminal.
     ffi: Ffi {
