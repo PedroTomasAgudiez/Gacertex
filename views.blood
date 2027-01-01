@@ -60,14 +60,14 @@ priv fn ghost_chip(mut v: ui.View<Msg>, p: Palette, key: str, label: str, move m
         font: mono(11.0)
         color: .Some(p.muted)
         hover_color: .Some(p.ink)
-        pad: pad_xy(9.0, 6.0)
+        pad: pad_xy(9.0, 4.0)
     })
     v.text(key, label, st)
     v.on_click(move msg)
 }
 
 priv fn action_button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, move msg: Msg) {
-    let box_st = v.style(ui.Style { bg: .Some(p.ink), pad: pad_xy(16.0, 10.0) })
+    let box_st = v.style(ui.Style { bg: .Some(p.ink), pad: pad_xy(16.0, 8.0) })
     let lbl_st = ink_style(mut v, sans_face(13.0, F_SEMI), p.paper)
     v.col(key, ui.Box { w: .Hug, style: box_st }) { mut v =>
         v.text("label", label, lbl_st)

@@ -123,8 +123,9 @@ test "window shortcuts still work while the code editor has focus" {
     let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
-    w.input_with(mut s, .Down { x: 45.0, y: 140.0 }, app_draw, app_on)
-    w.input_with(mut s, .Up { x: 45.0, y: 140.0 }, app_draw, app_on)
+    let first_row_y = HEADER_H + 1.0 + 52.0 + 8.0 + 8.0
+    w.input_with(mut s, .Down { x: 45.0, y: first_row_y }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: first_row_y }, app_draw, app_on)
     assert s.editor.focused
     w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 's' }, mods: ui.Mods { cmd: true } }, app_draw, app_on)
     assert s.want_save_dialog
@@ -144,8 +145,9 @@ test "typing math delimiters in the editor auto-closes them through view input" 
     let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
-    w.input_with(mut s, .Down { x: 45.0, y: 133.0 }, app_draw, app_on)
-    w.input_with(mut s, .Up { x: 45.0, y: 133.0 }, app_draw, app_on)
+    let first_row_y = HEADER_H + 1.0 + 52.0 + 8.0 + 8.0
+    w.input_with(mut s, .Down { x: 45.0, y: first_row_y }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: first_row_y }, app_draw, app_on)
     assert s.editor.focused
     w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 36u32 }, mods: ui.Mods {} }, app_draw, app_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
@@ -243,7 +245,7 @@ test "dragging in the code editor selects text through pointer input" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     let x0 = 40.0 + EDITOR_GUTTER + 1.0
-    let y0 = 140.0
+    let y0 = HEADER_H + 1.0 + 52.0 + 8.0 + 8.0
     w.input_with(mut s, .Down { x: x0, y: y0 }, app_draw, app_on)
     w.input_with(mut s, .Move { x: x0 + EDITOR_ADV * 4.0, y: y0 }, app_draw, app_on)
     w.input_with(mut s, .Up { x: x0 + EDITOR_ADV * 4.0, y: y0 }, app_draw, app_on)
@@ -265,8 +267,9 @@ test "clicking and typing in the code editor edits the document and marks it dir
     let before = s.doc.textdoc.len()
     let ed = editor_lines_id()
     // Click at the start of the first line to focus the editor and place the caret at offset 0.
-    w.input_with(mut s, .Down { x: 45.0, y: 133.0 }, app_draw, app_on)
-    w.input_with(mut s, .Up { x: 45.0, y: 133.0 }, app_draw, app_on)
+    let first_row_y = HEADER_H + 1.0 + 52.0 + 8.0 + 8.0
+    w.input_with(mut s, .Down { x: 45.0, y: first_row_y }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: first_row_y }, app_draw, app_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
     assert w.focused() == ed
     assert s.editor.focused

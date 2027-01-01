@@ -167,7 +167,7 @@ pub const TYPE_MICRO: f32 = 11.0
 
 pub const PAGE_PAD: f32 = 40.0
 pub const GUTTER: f32 = 40.0
-pub const HEADER_H: f32 = 64.0
+pub const HEADER_H: f32 = 44.0
 pub const SHEET_PEEK: f32 = 32.0
 pub const SHEET_PEEK_HOVER: f32 = 56.0
 /// Fraction of the window height the expanded bottom sheet covers, leaving the header and the
