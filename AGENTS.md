@@ -28,6 +28,7 @@ bottom sheet menu that peeks and expands on hover, and recent documents with hov
 | `theme.blood` / `i18n.blood` | paper/ink palettes, type scale, syntax colors, formula slip colors, face slots; Spanish/English strings |
 | `latex_engine.blood` / `latex_log.blood` / `latex_templates.blood` / `settings.blood` | pure latexmk/SyncTeX args, log parser, bilingual templates, prefs codec |
 | `assets/fonts/` | bundled Inter Tight + JetBrains Mono (SIL OFL, licenses alongside) |
+| `assets/gacertex.ico` | multi-size Windows app icon (blackboard-bold `\mathbb{G}` on a paper tile), embedded through `package.blood` `windows` metadata |
 
 ## Conventions
 

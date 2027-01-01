@@ -181,6 +181,7 @@ documentos por carpeta).
 - Código bajo licencia [MIT](LICENSE).
 - Tipografías incluidas: **Inter Tight** y **JetBrains Mono**, bajo SIL Open Font License 1.1
   (licencias en `assets/fonts/`).
+- Icono de la aplicación: `\mathbb{G}` (AMS blackboard bold) sobre una ficha de papel.
 - Inspiración visual: [wearetwoo.com/menu](https://wearetwoo.com/menu).
 - Construido con [Blood](https://github.com/anomalyco/blood).
 
@@ -332,5 +333,6 @@ builds, diagnostics and preview with the editorial look. Planned next: multi-fil
 - Code under the [MIT](LICENSE) license.
 - Bundled fonts: **Inter Tight** and **JetBrains Mono**, under the SIL Open Font License 1.1
   (licenses in `assets/fonts/`).
+- Application icon: `\mathbb{G}` (AMS blackboard bold) on a paper tile.
 - Visual inspiration: [wearetwoo.com/menu](https://wearetwoo.com/menu).
 - Built with [Blood](https://github.com/anomalyco/blood).
