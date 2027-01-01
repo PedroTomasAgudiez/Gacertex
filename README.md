@@ -168,6 +168,9 @@ vista previa de fórmulas en vivo.
   `settings.blood`: paleta y tipografía, textos ES/EN, argumentos de `latexmk`/SyncTeX/`latex`/
   `dvipng`, analizador de registros, plantillas y códec de preferencias.
 
+El ejecutable se enlaza con `/SUBSYSTEM:WINDOWS` (`package.blood`), así que al abrirlo no aparece
+ninguna ventana de consola de cmd.
+
 Pruebas: `ui_tests.blood` conduce la interfaz real sin ventana (`ui.FakeShell` + `ui.OutlineText`)
 y `integration_tests.blood` compila documentos reales con TeX Live en directorios temporales y
 comprueba guardado, compilación, SyncTeX de ida y vuelta y rasterizado de fórmulas.
@@ -324,6 +327,9 @@ Open `examples/articulo.tex` from the home view, or run
 - `theme.blood`, `i18n.blood`, `latex_engine.blood`, `latex_log.blood`, `latex_templates.blood`,
   `settings.blood`: palette and typography, ES/EN strings, `latexmk`/SyncTeX/`latex`/`dvipng`
   arguments, log parser, templates and preferences codec.
+
+The executable links with `/SUBSYSTEM:WINDOWS` (`package.blood`), so opening it never spawns a cmd
+console window.
 
 Tests: `ui_tests.blood` drives the real UI headlessly (`ui.FakeShell` + `ui.OutlineText`) and
 `integration_tests.blood` compiles real documents with TeX Live in temporary directories and checks
