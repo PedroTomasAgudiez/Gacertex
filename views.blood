@@ -111,7 +111,10 @@ pub fn draw_home(s: State, p: Palette, mut v: ui.View<Msg>) {
         v.scroll("home_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("home_body", ui.Box {
                 w: .Fill, h: .Hug, gap: 0.0
-                pad: ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 78.0, bottom: 128.0 }
+                pad: ui.Insets {
+                    left: PAGE_PAD, right: PAGE_PAD, top: 78.0
+                    bottom: if s.menu_pos is .Bottom { 128.0 } else { 96.0 }
+                }
             }) { mut v =>
                 v.text("kicker", "GACERTEX · ${t(s.lang, .Tagline)}", ink_style(mut v, mono(10.5), p.muted))
                 v.spacer("gap_k", .Fill, .Fixed { pt: 24.0 })
@@ -191,27 +194,46 @@ priv fn draw_recent_row(s: State, p: Palette, mut v: ui.View<Msg>, i: u64) {
 // ---------------------------------------------------------------------------
 
 pub fn draw_sheet(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let vw = v.vp().w
     let vh = v.vp().h
     let sheet_id = ui.key("root").child("sheet_anchor").child("sheet")
     let hovered = v.hover_within(sheet_id)
-    let target_h = if s.sheet_open { sheet_open_height(vh) } else if hovered { SHEET_PEEK_HOVER } else { SHEET_PEEK }
-    let hh = v.spring("sheet_h", target_h, motion.SETTLE)
     // The expanded menu always uses the dark editorial sheet (the one the Paper theme shows).
     // Only the collapsed peek strip follows the active theme's inverted colors, so in the Ink
     // theme the bar stays white while the open menu is dark.
     let menu_p = palette(ThemeKind.Paper)
     let surf = if s.sheet_open { menu_p } else { p }
-    let sheet_st = v.style(ui.Style {
-        bg: .Some(surf.inverse_bg)
-        clip_children: true
-        overlay: s.sheet_open
-        blocks_input: s.sheet_open
-    })
-    v.col("sheet", ui.Box { w: .Fill, h: .Fixed { pt: hh }, style: sheet_st }) { mut v =>
-        if s.sheet_open {
-            draw_sheet_open(s, menu_p, mut v)
-        } else {
-            draw_sheet_peek(s, p, mut v, hh, hovered)
+    if s.menu_pos is .Left {
+        let target_w = if s.sheet_open { sheet_open_width(vw) } else if hovered { SHEET_RAIL_HOVER } else { SHEET_RAIL }
+        let ww = v.spring("sheet_w", target_w, motion.SETTLE)
+        let sheet_st = v.style(ui.Style {
+            bg: .Some(surf.inverse_bg)
+            clip_children: true
+            overlay: s.sheet_open
+            blocks_input: s.sheet_open
+        })
+        v.col("sheet", ui.Box { w: .Fixed { pt: ww }, h: .Fill, gap: 0.0, style: sheet_st }) { mut v =>
+            if s.sheet_open {
+                draw_sidebar_open(s, menu_p, mut v)
+            } else {
+                draw_rail_peek(s, p, mut v, ww)
+            }
+        }
+    } else {
+        let target_h = if s.sheet_open { sheet_open_height(vh) } else if hovered { SHEET_PEEK_HOVER } else { SHEET_PEEK }
+        let hh = v.spring("sheet_h", target_h, motion.SETTLE)
+        let sheet_st = v.style(ui.Style {
+            bg: .Some(surf.inverse_bg)
+            clip_children: true
+            overlay: s.sheet_open
+            blocks_input: s.sheet_open
+        })
+        v.col("sheet", ui.Box { w: .Fill, h: .Fixed { pt: hh }, gap: 0.0, style: sheet_st }) { mut v =>
+            if s.sheet_open {
+                draw_sheet_open(s, menu_p, mut v)
+            } else {
+                draw_sheet_peek(s, p, mut v, hh, hovered)
+            }
         }
     }
 }
@@ -230,10 +252,59 @@ priv fn draw_sheet_peek(s: State, p: Palette, mut v: ui.View<Msg>, hh: f32, hove
                 v.text("hint", hint, ink_style(mut v, mono(10.5), p.inverse_muted))
                 v.spacer("hint_gap", .Fixed { pt: 22.0 }, .Fixed { pt: 1.0 })
             }
-            v.text("arrow", "↑", ink_style(mut v, mono_face(13.0, F_MONO_SEMI), p.inverse_fg))
+            let arrow = if s.menu_pos is .Top { "↓" } else { "↑" }
+            v.text("arrow", arrow, ink_style(mut v, mono_face(13.0, F_MONO_SEMI), p.inverse_fg))
         }
     }
     v.on_click(.MenuToggle)
+}
+
+priv fn draw_rail_peek(s: State, p: Palette, mut v: ui.View<Msg>, ww: f32) {
+    if ww > 104.0 {
+        let peek_st = v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0 } })
+        v.col("peek", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: peek_st }) { mut v =>
+            v.row("peek_row", ui.Box { w: .Fill, align: .Center, gap: 0.0 }) { mut v =>
+                v.col("numcol", ui.Box { w: .Fixed { pt: 30.0 } }) { mut v =>
+                    v.text("num", "01", ink_style(mut v, mono(11.0), p.inverse_muted))
+                }
+                v.text("label", t(s.lang, .Menu), ink_style(mut v, sans_face(14.0, F_SEMI), p.inverse_fg))
+                v.space()
+                v.text("arrow", "→", ink_style(mut v, mono_face(13.0, F_MONO_SEMI), p.inverse_fg))
+            }
+        }
+    } else {
+        let rail_st = v.style(ui.Style {
+            pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 20.0 }
+        })
+        v.col("peek", ui.Box {
+            w: .Fill, h: .Fill, justify: .Start, align: .Center, style: rail_st
+        }) { mut v =>
+            v.text("num", "01", ink_style(mut v, mono(11.0), p.inverse_muted))
+            v.space()
+            v.col("rail_mid", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+                v.text("label", t(s.lang, .Menu), ink_style(mut v, sans_face(12.0, F_SEMI), p.inverse_fg))
+                v.text("arrow", "→", ink_style(mut v, mono_face(13.0, F_MONO_SEMI), p.inverse_fg))
+            }
+            v.space()
+        }
+    }
+    v.on_click(.MenuToggle)
+}
+
+priv fn menu_pos_label(lang: Lang, pos: MenuPos) -> str {
+    match pos {
+        .Bottom => t(lang, .MenuPosBottom),
+        .Top => t(lang, .MenuPosTop),
+        .Left => t(lang, .MenuPosLeft),
+    }
+}
+
+priv fn menu_pos_desc(lang: Lang, pos: MenuPos) -> str {
+    match pos {
+        .Bottom => t(lang, .MenuPosDescBottom),
+        .Top => t(lang, .MenuPosDescTop),
+        .Left => t(lang, .MenuPosDescLeft),
+    }
 }
 
 priv fn menu_title(s: State, act: MenuAction) -> str {
@@ -247,6 +318,11 @@ priv fn menu_title(s: State, act: MenuAction) -> str {
         .CycleEngine => t(s.lang, .Engine)
         .ToggleTheme => t(s.lang, .Theme)
         .ToggleLang => t(s.lang, .Language)
+        .MenuPosition => t(s.lang, .MenuPosition)
+        .SetMenuPos(pos) => {
+            let name = menu_pos_label(s.lang, pos)
+            if pos == s.menu_pos { "→ ${name}" } else { name }
+        }
         .Close => t(s.lang, .Close)
         .Back => t(s.lang, .Back)
         .Template(kind) => kind.title(s.lang)
@@ -261,6 +337,8 @@ priv fn menu_meta(s: State, act: MenuAction) -> str {
         .CycleEngine => s.engine.tag()
         .ToggleTheme => theme_label(s.lang, s.theme)
         .ToggleLang => s.lang.label()
+        .MenuPosition => menu_pos_label(s.lang, s.menu_pos)
+        .SetMenuPos(pos) => menu_pos_desc(s.lang, pos)
         .Compile => t(s.lang, .CompileShortcut)
         .Template(kind) => kind.description(s.lang)
         .TemplateCustom(_) => t(s.lang, .TemplateCustomDesc),
@@ -272,8 +350,10 @@ priv fn menu_meta(s: State, act: MenuAction) -> str {
 
 priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
     v.col("open", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-        v.rect("sheet_edge", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.inverse_hairline) }) })
-        v.row("sheet_top", ui.Box { w: .Fill, h: .Fixed { pt: 58.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+        if s.menu_pos is .Bottom {
+            v.rect("sheet_edge", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.inverse_hairline) }) })
+        }
+        v.row("sheet_top", ui.Box { w: .Fill, h: .Fixed { pt: 54.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
             draw_wordmark(mut v, p.inverse_fg)
             v.space()
             let close_st = v.style(ui.Style {
@@ -287,34 +367,49 @@ priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
         }
         v.scroll("sheet_scroll", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
             v.col("sheet_rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
-                if s.sheet_view is .Templates {
-                    draw_menu_row(s, p, mut v, 0u64, "00", t(s.lang, .Back), "", .Back)
-                    for k in 0..3u64 {
-                        let kind = TEMPLATES[k]
-                        let idx = k + 1u64
-                        draw_menu_row(s, p, mut v, idx, two_digits(idx), kind.title(s.lang), kind.description(s.lang), .Template(kind))
-                    }
-                    let base = 4u64
-                    let extra = s.custom_templates.len()
-                    for k in 0..extra {
-                        let idx = base + k
-                        let title = s.custom_templates[k].title.clone()
-                        draw_menu_row(s, p, mut v, idx, two_digits(idx), title, t(s.lang, .TemplateCustomDesc), .TemplateCustom(k))
-                    }
-                    let save_idx = base + extra
-                    draw_menu_row(s, p, mut v, save_idx, two_digits(save_idx), t(s.lang, .TemplateSaveCurrent), t(s.lang, .TemplateSaveDesc), .SaveTemplate)
-                    let folder_idx = save_idx + 1u64
-                    draw_menu_row(s, p, mut v, folder_idx, two_digits(folder_idx), t(s.lang, .TemplateOpenFolder), t(s.lang, .TemplateOpenFolderDesc), .OpenTemplatesDir)
-                } else {
-                    let rows: [MenuAction; 9] = [.NewDoc, .Open, .Save, .Compile, .ExportPdf, .Templates, .CycleEngine, .ToggleTheme, .ToggleLang]
-                    for k in 0..9u64 {
-                        let act = rows[k]
-                        draw_menu_row(s, p, mut v, k, two_digits(k + 1u64), menu_title(s, act), menu_meta(s, act), act)
-                    }
-                }
+                draw_sheet_rows(s, p, mut v, false)
             }
         }
-        v.row("sheet_foot", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+        v.row("sheet_foot", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, style: v.style(ui.Style { pad: pad_x(PAGE_PAD) }) }) { mut v =>
+            v.text("foot_l", "v0.3.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
+            v.space()
+            v.text("foot_r", s.engine.tag(), ink_style(mut v, mono(10.5), p.inverse_muted))
+        }
+        if s.menu_pos is .Top {
+            v.rect("sheet_edge", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.inverse_hairline) }) })
+        }
+    }
+}
+
+priv fn draw_sidebar_open(s: State, p: Palette, mut v: ui.View<Msg>) {
+    v.col("open", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.row("sheet_top", ui.Box {
+            w: .Fill, h: .Fixed { pt: 58.0 }, align: .Center
+            style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 0.0 } })
+        }) { mut v =>
+            draw_wordmark(mut v, p.inverse_fg)
+            v.space()
+            let close_st = v.style(ui.Style {
+                font: mono(11.0)
+                color: .Some(p.inverse_muted)
+                hover_color: .Some(p.inverse_fg)
+                pad: pad_xy(9.0, 6.0)
+            })
+            v.text("close", "${t(s.lang, .Close)} · Esc", close_st)
+            v.on_click(.MenuClose)
+        }
+        v.scroll("sheet_scroll", ui.Box {
+            w: .Fill, h: .Fill
+            style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 0.0 } })
+        }) { mut v =>
+            v.col("sheet_rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                draw_sheet_rows(s, p, mut v, true)
+            }
+        }
+        v.row("sheet_foot", ui.Box {
+            w: .Fill, h: .Fixed { pt: 38.0 }, align: .Center
+            style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 0.0 } })
+        }) { mut v =>
             v.text("foot_l", "v0.3.0 — ${t(s.lang, .FooterNote)}", ink_style(mut v, mono(10.5), p.inverse_muted))
             v.space()
             v.text("foot_r", s.engine.tag(), ink_style(mut v, mono(10.5), p.inverse_muted))
@@ -322,10 +417,81 @@ priv fn draw_sheet_open(s: State, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn draw_sheet_row(s: State, p: Palette, mut v: ui.View<Msg>, side: bool, ix: u64, number: str, title: str, meta: str, act: MenuAction) {
+    if side {
+        draw_menu_row_side(s, p, mut v, ix, number, title, meta, act)
+    } else {
+        draw_menu_row(s, p, mut v, ix, number, title, meta, act)
+    }
+}
+
+priv fn draw_sheet_rows(s: State, p: Palette, mut v: ui.View<Msg>, side: bool) {
+    if s.sheet_view is .Templates {
+        draw_sheet_row(s, p, mut v, side, 0u64, "00", t(s.lang, .Back), "", .Back)
+        for k in 0..3u64 {
+            let kind = TEMPLATES[k]
+            let idx = k + 1u64
+            draw_sheet_row(s, p, mut v, side, idx, two_digits(idx), kind.title(s.lang), kind.description(s.lang), .Template(kind))
+        }
+        let base = 4u64
+        let extra = s.custom_templates.len()
+        for k in 0..extra {
+            let idx = base + k
+            let title = s.custom_templates[k].title.clone()
+            draw_sheet_row(s, p, mut v, side, idx, two_digits(idx), title, t(s.lang, .TemplateCustomDesc), .TemplateCustom(k))
+        }
+        let save_idx = base + extra
+        draw_sheet_row(s, p, mut v, side, save_idx, two_digits(save_idx), t(s.lang, .TemplateSaveCurrent), t(s.lang, .TemplateSaveDesc), .SaveTemplate)
+        let folder_idx = save_idx + 1u64
+        draw_sheet_row(s, p, mut v, side, folder_idx, two_digits(folder_idx), t(s.lang, .TemplateOpenFolder), t(s.lang, .TemplateOpenFolderDesc), .OpenTemplatesDir)
+    } else if s.sheet_view is .MenuPos {
+        draw_sheet_row(s, p, mut v, side, 0u64, "00", t(s.lang, .Back), "", .Back)
+        let positions: [MenuPos; 3] = [.Bottom, .Top, .Left]
+        for k in 0..3u64 {
+            let pos = positions[k]
+            let idx = k + 1u64
+            let act = MenuAction.SetMenuPos(pos)
+            draw_sheet_row(s, p, mut v, side, idx, two_digits(idx), menu_title(s, act), menu_meta(s, act), act)
+        }
+    } else {
+        let rows: [MenuAction; 10] = [.NewDoc, .Open, .Save, .Compile, .ExportPdf, .Templates, .CycleEngine, .ToggleTheme, .ToggleLang, .MenuPosition]
+        for k in 0..10u64 {
+            let act = rows[k]
+            draw_sheet_row(s, p, mut v, side, k, two_digits(k + 1u64), menu_title(s, act), menu_meta(s, act), act)
+        }
+    }
+}
+
+priv fn draw_menu_row_side(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number: str, title: str, meta: str, act: MenuAction) {
+    let vis = v.spring("menu_vis_${ix}", if ix < s.reveal { 1.0 } else { 0.0 }, motion.SETTLE)
+    let row_st = v.style(ui.Style { opacity: vis })
+    v.col_ix(ix, ui.Box { w: .Fill, gap: 0.0, style: row_st }) { mut v =>
+        v.on_click(.Menu(act))
+        v.row("r", ui.Box {
+            w: .Fill, align: .Start, gap: 10.0
+            pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 8.0 }
+        }) { mut v =>
+            v.col("numcol", ui.Box { w: .Fixed { pt: 24.0 }, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.text("n", number, ink_style(mut v, mono(10.5), p.inverse_muted))
+            }
+            v.col("tcol", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                v.text("t", title, ink_style(mut v, display(20.0, 24.0, F_LIGHT), p.inverse_fg))
+                if meta != "" {
+                    let mfont = ui.Font { size_pt: 11.5, face: F_TEXT, line_height: 16.0 }
+                    v.text_box("d", meta, ui.Sizing.Fill, ui.Sizing.Hug, ink_style(mut v, mfont, p.inverse_muted))
+                }
+            }
+        }
+        let line_st = v.style(ui.Style { bg: .Some(p.inverse_hairline), hover_bg: .Some(p.inverse_fg), inherit_hover: true })
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line_st })
+        v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
+    }
+}
+
 priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number: str, title: str, meta: str, act: MenuAction) {
     let vis = v.spring("menu_vis_${ix}", if ix < s.reveal { 1.0 } else { 0.0 }, motion.SETTLE)
     let row_st = v.style(ui.Style { opacity: vis })
-    v.col_ix(ix, ui.Box { w: .Fill, gap: 6.0, style: row_st }) { mut v =>
+    v.col_ix(ix, ui.Box { w: .Fill, gap: 4.0, style: row_st }) { mut v =>
         v.on_click(.Menu(act))
         v.row("r", ui.Box { w: .Fill, align: .Center, gap: 0.0 }) { mut v =>
             v.col("numcol", ui.Box { w: .Fixed { pt: 156.0 } }) { mut v =>
@@ -336,12 +502,12 @@ priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number
                 _ => false,
             }
             if two_line {
-                v.col("tcol", ui.Box { h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", title, ink_style(mut v, display(24.0, 28.0, F_LIGHT), p.inverse_fg))
-                    v.text_box("d", meta, ui.Sizing.Fixed { pt: 520.0 }, ui.Sizing.Hug, ink_style(mut v, para(12.5, 17.0), p.inverse_muted))
+                v.col("tcol", ui.Box { h: .Hug, gap: 2.0 }) { mut v =>
+                    v.text("t", title, ink_style(mut v, display(22.0, 26.0, F_LIGHT), p.inverse_fg))
+                    v.text_box("d", meta, ui.Sizing.Fixed { pt: 520.0 }, ui.Sizing.Hug, ink_style(mut v, para(12.0, 16.0), p.inverse_muted))
                 }
             } else {
-                v.text("t", title, ink_style(mut v, display(24.0, 28.0, F_LIGHT), p.inverse_fg))
+                v.text("t", title, ink_style(mut v, display(22.0, 26.0, F_LIGHT), p.inverse_fg))
                 v.space()
                 if meta != "" {
                     v.col("metacol", ui.Box { w: .Fixed { pt: 300.0 }, align: .End }) { mut v =>
@@ -352,7 +518,7 @@ priv fn draw_menu_row(s: State, p: Palette, mut v: ui.View<Msg>, ix: u64, number
         }
         let line_st = v.style(ui.Style { bg: .Some(p.inverse_hairline), hover_bg: .Some(p.inverse_fg), inherit_hover: true })
         v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line_st })
-        v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
+        v.spacer("gap", .Fill, .Fixed { pt: 2.0 })
     }
 }
 
@@ -386,7 +552,7 @@ pub fn draw_edit(s: State, p: Palette, mut v: ui.View<Msg>) {
             draw_splitter(s, p, mut v)
             draw_preview_pane(s, p, mut v)
         }
-        v.spacer("sheet_gap", .Fill, .Fixed { pt: SHEET_PEEK })
+        v.spacer("sheet_gap", .Fill, .Fixed { pt: menu_bottom_gap(s) })
     }
 }
 
@@ -429,8 +595,8 @@ priv fn formula_tab_size(s: State) -> FormulaTabSize {
 /// is scrolled out of view or the pane is too small.
 priv fn formula_overlay_pos(s: State, vw: f32, vh: f32) -> Option<(f32, f32)> {
     let tab = formula_tab_size(s)
-    let pane_w = (vw - SPLIT_W) * s.split
-    let pane_h = vh - (HEADER_H + 1.0) - SHEET_PEEK
+    let pane_w = (content_width(s, vw) - SPLIT_W) * s.split
+    let pane_h = content_height(s, vh) - (HEADER_H + 1.0) - menu_bottom_gap(s)
     if pane_w < 120.0 || pane_h < 120.0 { return .None }
     let outline_h = if s.outline_open {
         if s.outline.len() == 0u64 { 36.0 } else { std.num.min<f32>(170.0, s.outline.len().to_f32() * 30.0 + 8.0) + 2.0 }
@@ -498,8 +664,8 @@ priv fn draw_formula_tab(s: State, p: Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn completion_geom(s: State, vw: f32, vh: f32, count: u64) -> Option<CompletionPos> {
-    let pane_w = (vw - SPLIT_W) * s.split
-    let pane_h = vh - (HEADER_H + 1.0) - SHEET_PEEK
+    let pane_w = (content_width(s, vw) - SPLIT_W) * s.split
+    let pane_h = content_height(s, vh) - (HEADER_H + 1.0) - menu_bottom_gap(s)
     if pane_w < 120.0 || pane_h < 120.0 || count == 0u64 { return .None }
     let outline_h = if s.outline_open {
         if s.outline.len() == 0u64 { 36.0 } else { std.num.min<f32>(170.0, s.outline.len().to_f32() * 30.0 + 8.0) + 2.0 }
@@ -510,7 +676,7 @@ priv fn completion_geom(s: State, vw: f32, vh: f32, count: u64) -> Option<Comple
     if scroll_h < 60.0 { return .None }
     let w = std.num.min<f32>(380.0, std.num.max<f32>(180.0, pane_w - 32.0))
     let card_h = count.to_f32() * 28.0 + 8.0
-    let cols = editor_text_cols(vw, s.split)
+    let cols = editor_text_cols(content_width(s, vw), s.split)
     let text = s.doc.textdoc.text()
     let rows = wrap_rows(text, cols)
     let (ar, ac) = caret_visual(text, rows, s.completion.start)
@@ -750,7 +916,7 @@ priv fn preview_reply(move e: ui.InputEvent, pressed: bool, overflow: bool) -> u
 }
 
 priv fn draw_preview_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
-    let vw = v.vp().w
+    let vw = content_width(s, v.vp().w)
     let avail_w = preview_avail_width(vw, s.split)
     let pane_st = v.style(ui.Style { bg: .Some(p.bg) })
     v.col("preview_pane", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: pane_st }) { mut v =>
@@ -850,8 +1016,13 @@ priv fn draw_toast(s: State, p: Palette, mut v: ui.View<Msg>) {
 pub fn app_draw(s: State, mut v: ui.View<Msg>) {
     let p = palette(s.theme)
     let root_st = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.ink) })
+    let main_pad = match s.menu_pos {
+        .Top => ui.Insets { left: 0.0, top: SHEET_PEEK, right: 0.0, bottom: 0.0 }
+        .Left => ui.Insets { left: SHEET_RAIL, top: 0.0, right: 0.0, bottom: 0.0 }
+        .Bottom => ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    }
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
-        v.col("main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill, gap: 0.0, pad: main_pad }) { mut v =>
             if s.screen is .Home {
                 draw_home(s, p, mut v)
             } else {
@@ -859,13 +1030,21 @@ pub fn app_draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         if s.sheet_open {
-            // Clicking the dimmed document area above the sheet closes the menu.
+            // Clicking the dimmed document area outside the sheet closes the menu.
             let scrim_st = v.style(ui.Style { bg: .Some(p.scrim) })
             v.rect("scrim", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
             v.on_click(.MenuClose)
         }
-        v.col("sheet_anchor", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
-            draw_sheet(s, p, mut v)
+        match s.menu_pos {
+            .Bottom => v.col("sheet_anchor", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                draw_sheet(s, p, mut v)
+            },
+            .Top => v.col("sheet_anchor", ui.Box { w: .Fill, h: .Fill, justify: .Start }) { mut v =>
+                draw_sheet(s, p, mut v)
+            },
+            .Left => v.col("sheet_anchor", ui.Box { w: .Fill, h: .Fill, align: .Start }) { mut v =>
+                draw_sheet(s, p, mut v)
+            },
         }
         draw_toast(s, p, mut v)
     }

@@ -1,8 +1,9 @@
 # GacerTex
 
 Native Windows LaTeX editor written in Blood (`package.blood` + `.blood` files). Editorial UI
-with Inter Tight display type, paper/ink palettes, hairlines, a bottom sheet menu that peeks and
-expands on hover, and recent documents with hover thumbnails.
+with Inter Tight display type, paper/ink palettes, hairlines, a relocatable menu sheet (bottom,
+top or left sidebar) that peeks and expands on hover/click, and recent documents with hover
+thumbnails.
 
 ## Workflow
 
@@ -18,14 +19,14 @@ expands on hover, and recent documents with hover thumbnails.
 
 | File | Role |
 |---|---|
-| `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, caret scroll reveal, editor scroll mirror, formula render thread slot, dev flags (`--shot`, `--open`, `--compile`, `--outline`, `--formula`, `--complete`, `--menu`, `--templates`, `--ink`, `--en`, `--fresh`, `--hover`, `--zoom`, `--pan`) |
-| `state.blood` | `State`, `Msg`, `MenuAction`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), command completion state/acceptance, draggable editor/preview split, custom/built-in template sheet state, outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
-| `views.blood` | pure draw: header, home/recent list, bottom sheet, editor/preview panes + draggable splitter, outline panel, floating formula tab, command completion popup, diagnostics, toast |
+| `main.blood` | window bootstrap, `ui.Scene` loop, wall-clock ticks, caret scroll reveal, editor scroll mirror, formula render thread slot, dev flags (`--shot`, `--open`, `--compile`, `--outline`, `--formula`, `--complete`, `--menu`, `--templates`, `--positions`, `--menu-pos`, `--ink`, `--en`, `--fresh`, `--hover`, `--zoom`, `--pan`) |
+| `state.blood` | `State`, `Msg`, `MenuAction`, `MenuPos`, pure `app_on` update, editor input/selection/clipboard model + math delimiter auto-close (`editor_type_text`), command completion state/acceptance, menu docking/content-size helpers, draggable editor/preview split, custom/built-in template sheet and position-picker state, outline and SyncTeX dispatch, `sync_formula_preview`, `reveal_editor_caret`, diagnostics jump |
+| `views.blood` | pure draw: header, home/recent list, relocatable menu sheet/left sidebar + position picker, editor/preview panes + draggable splitter, outline panel, floating formula tab, command completion popup, diagnostics, toast |
 | `editor_view.blood` / `editor_core.blood` | custom syntax-highlighted code editor view (rows, gutter, selection, caret, pointer/key input) and pure wrap/caret/offset math over `ui.doc.Document` |
 | `latex_syntax.blood` / `latex_outline.blood` / `latex_math.blood` / `latex_completions.blood` | pure LaTeX lexer (`SynToken`, math/comments/braces/commands), section outline parser, math-span scanner and standalone formula TeX wrapper, command completion catalog/context/filter |
 | `formula_render.blood` | background `latex` + `dvipng` worker thread (`RenderSlot`, `FormulaRenderJob`), PNG upload and cache under `%LOCALAPPDATA%\GacerTex\formula\cache` |
 | `effects.blood` | fonts, preferences, native dialogs (`ui.desktop`), save/open/export, custom template load/save/open-folder (`%APPDATA%\GacerTex\templates`), build on save, `compile_now`, `rasterize_now`, thumbnail cache, SyncTeX `view`/`edit` (`sync_forward_now`, `sync_inverse_now`) |
-| `theme.blood` / `i18n.blood` | paper/ink palettes, type scale, syntax colors, formula slip colors, face slots; Spanish/English strings |
+| `theme.blood` / `i18n.blood` | paper/ink palettes, type scale, layout constants (sheet height/width, left rail), syntax colors, formula slip colors, face slots; Spanish/English strings |
 | `latex_engine.blood` / `latex_log.blood` / `latex_templates.blood` / `settings.blood` | pure latexmk/SyncTeX args, log parser, bilingual templates, prefs codec |
 | `assets/fonts/` | bundled Inter Tight + JetBrains Mono (SIL OFL, licenses alongside) |
 | `assets/gacertex.ico` / `assets/gacertex.png` / `assets/social-preview.png` | multi-size Windows app icon, 512 px README header PNG and 1280x640 GitHub social-preview card (blackboard-bold `\mathbb{G}` on a paper tile), embedded through `package.blood` `windows` metadata |

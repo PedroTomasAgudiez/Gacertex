@@ -9,7 +9,9 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let open_path: Option<str> = .None
     let flag_fresh = false
     let flag_menu = false
+    let flag_menu_pos = ""
     let flag_templates = false
+    let flag_positions = false
     let flag_ink = false
     let flag_en = false
     let flag_compile = false
@@ -40,9 +42,15 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             flag_fresh = true
         } else if a == "--menu" {
             flag_menu = true
+        } else if a == "--menu-pos" && i + 1u64 < args.len() {
+            flag_menu_pos = args[i + 1u64].clone()
+            i += 1u64
         } else if a == "--templates" {
             flag_menu = true
             flag_templates = true
+        } else if a == "--positions" {
+            flag_menu = true
+            flag_positions = true
         } else if a == "--ink" {
             flag_ink = true
         } else if a == "--en" {
@@ -67,6 +75,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let .Some(state) = new_state("") else { return 3u8 }
     if flag_fresh { state.settings_loaded = true }
     load_prefs(mut state)
+    if flag_menu_pos != "" { state.menu_pos = MenuPos.from_code(flag_menu_pos) }
     if flag_ink { state.theme = .Ink }
     if flag_en { state.lang = .En }
     state.applied_theme = state.theme
@@ -82,7 +91,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let _ = run_effects(mut state, mut sh, std.time.wall_ns().to_u64())
     if flag_menu {
         state.sheet_open = true
-        state.sheet_view = if flag_templates { .Templates } else { .Menu }
+        state.sheet_view = if flag_positions { .MenuPos } else if flag_templates { .Templates } else { .Menu }
         state.reveal = menu_rows(state)
     }
     if zoom_flag > 0.0 { state.preview.zoom = clamp_zoom(zoom_flag / 100.0) }
@@ -161,7 +170,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             state.win_w = vp_w
             clamp_pan(mut state)
         }
-        let cols = editor_text_cols(vp_w, state.split)
+        let cols = editor_text_cols(content_width(state, vp_w), state.split)
         if cols != state.editor_cols { state.editor_cols = cols }
         if state.reveal_caret {
             state.reveal_caret = false

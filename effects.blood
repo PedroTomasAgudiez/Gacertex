@@ -70,13 +70,14 @@ pub fn load_prefs(mut s: State) needs { std.sys.Fs, std.sys.Env } {
         s.lang = p.lang
         s.theme = p.theme
         s.engine = p.engine
+        s.menu_pos = p.menu_pos
         s.recent = move p.recent
     }
 }
 
 pub fn save_prefs(s: State) needs { std.sys.Fs, std.sys.Env } {
     let .Some(path) = settings_path() else { return }
-    let prefs = Prefs { lang: s.lang, theme: s.theme, engine: s.engine, recent: s.recent.clone() }
+    let prefs = Prefs { lang: s.lang, theme: s.theme, engine: s.engine, menu_pos: s.menu_pos, recent: s.recent.clone() }
     let dir = dir_label(path)
     if dir != "" {
         let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }

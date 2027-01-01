@@ -63,6 +63,143 @@ test "the bottom sheet opens partially, closes from the scrim above it and from 
     assert !s.sheet_open
 }
 
+test "menu position picker docks the sheet left, top and back to bottom" {
+    let .Some(s) = new_state("") else { assert false; return }
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let sheet_id = ui.key("root").child("sheet_anchor").child("sheet")
+    let peek = sheet_id.child("peek")
+    let header = ui.key("root").child("main").child("home").child("header")
+    let scrim = ui.key("root").child("scrim")
+    let rows = sheet_id.child("open").child("sheet_scroll").child("sheet_rows")
+
+    // Open the default bottom sheet and pick Left from Menu position → Left side.
+    w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
+    assert s.sheet_open && s.menu_pos is .Bottom
+    s.reveal = MENU_ROWS
+    let step_i: u64 = 0
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 100000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(9u64) }, app_draw, app_on)
+    assert s.sheet_view is .MenuPos
+    s.reveal = 4u64
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 700000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(3u64) }, app_draw, app_on)
+    assert s.menu_pos is .Left && s.sheet_view is .Menu && s.want_prefs_save
+    assert s.sheet_open
+    s.reveal = MENU_ROWS
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    while step_i < 36u64 {
+        w.input_with(mut s, .Tick { now_ns: 1000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    let left = w.rect_of(sheet_id) ?? ui.Rect.zero()
+    assert left.x < 1.0 && left.h > 750.0
+    assert left.w > sheet_open_width(1180.0) - 12.0 && left.w < sheet_open_width(1180.0) + 12.0
+    let hr = w.rect_of(header) ?? ui.Rect.zero()
+    assert hr.x >= SHEET_RAIL - 0.5
+    // Closing leaves a narrow rail at the left edge instead of a bottom strip.
+    w.input_with(mut s, .Activate { id: scrim }, app_draw, app_on)
+    assert !s.sheet_open && s.menu_pos is .Left
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    step_i = 0u64
+    while step_i < 24u64 {
+        w.input_with(mut s, .Tick { now_ns: 3000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    let rail = w.rect_of(peek) ?? ui.Rect.zero()
+    assert rail.x < 1.0 && rail.w > SHEET_RAIL - 4.0 && rail.w < SHEET_RAIL + 4.0
+
+    // Reopen from the rail, then switch to Top.
+    w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
+    assert s.sheet_open && s.menu_pos is .Left
+    s.reveal = MENU_ROWS
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 4000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(9u64) }, app_draw, app_on)
+    assert s.sheet_view is .MenuPos
+    s.reveal = 4u64
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 4600000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(2u64) }, app_draw, app_on)
+    assert s.menu_pos is .Top && s.sheet_view is .Menu && s.sheet_open
+    s.reveal = MENU_ROWS
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    step_i = 0u64
+    while step_i < 24u64 {
+        w.input_with(mut s, .Tick { now_ns: 5000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    let top = w.rect_of(sheet_id) ?? ui.Rect.zero()
+    assert top.x < 1.0 && top.y < 1.0 && top.w > 1170.0
+    assert top.h > 480.0 && top.h < 540.0
+    w.input_with(mut s, .Activate { id: scrim }, app_draw, app_on)
+    assert !s.sheet_open && s.menu_pos is .Top
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    step_i = 0u64
+    while step_i < 24u64 {
+        w.input_with(mut s, .Tick { now_ns: 7000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    let top_peek = w.rect_of(peek) ?? ui.Rect.zero()
+    assert top_peek.y < 1.0 && top_peek.w > 1170.0 && top_peek.h > SHEET_PEEK - 4.0 && top_peek.h < SHEET_PEEK + 4.0
+    let hr2 = w.rect_of(header) ?? ui.Rect.zero()
+    assert hr2.y >= SHEET_PEEK - 0.5
+
+    // Reopen from the top bar and switch back to Bottom.
+    w.input_with(mut s, .Activate { id: peek }, app_draw, app_on)
+    assert s.sheet_open && s.menu_pos is .Top
+    s.reveal = MENU_ROWS
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 8000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(9u64) }, app_draw, app_on)
+    assert s.sheet_view is .MenuPos
+    s.reveal = 4u64
+    step_i = 0u64
+    while step_i < 12u64 {
+        w.input_with(mut s, .Tick { now_ns: 8600000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    w.input_with(mut s, .Activate { id: rows.index(1u64) }, app_draw, app_on)
+    assert s.menu_pos is .Bottom && s.sheet_view is .Menu && s.sheet_open
+    s.reveal = MENU_ROWS
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    step_i = 0u64
+    while step_i < 24u64 {
+        w.input_with(mut s, .Tick { now_ns: 9000000000u64 + step_i * 40000000u64 }, app_draw, app_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+        step_i += 1u64
+    }
+    let bottom = w.rect_of(sheet_id) ?? ui.Rect.zero()
+    assert bottom.y > 200.0 && bottom.h > 480.0 && bottom.h < 540.0 && bottom.w > 1170.0
+}
+
 test "Ctrl+Enter on an unsaved document routes to Compile and requests save" {
     let .Some(s) = new_state("") else { assert false; return }
     let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)

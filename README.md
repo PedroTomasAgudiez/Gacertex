@@ -20,10 +20,10 @@
 ## Español
 
 GacerTex es un editor de LaTeX para Windows con una interfaz editorial: tipografía Inter Tight
-muy ajustada, paleta de papel y tinta, líneas de 1 px, una hoja inferior negra que asoma 32 px y
-se despliega al pasar el ratón, y una lista de documentos recientes con miniaturas al hover. Todo
-el programa está escrito en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`),
-sin Electron ni webview.
+muy ajustada, paleta de papel y tinta, líneas de 1 px, una hoja de menú negra que asoma y se
+despliega al pasar el ratón (y que puedes anclar abajo, arriba o como panel lateral izquierdo), y
+una lista de documentos recientes con miniaturas al hover. Todo el programa está escrito en Blood
+y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Electron ni webview.
 
 ### Funciones
 
@@ -71,7 +71,11 @@ sin Electron ni webview.
   como plantilla personalizada; tus archivos `.tex` se guardan en
   `%APPDATA%\GacerTex\templates` y aparecen en la misma hoja de plantillas para crear documentos
   nuevos con un clic. *Abrir carpeta de plantillas* abre esa carpeta en el Explorador.
-- **Dos temas**: *Papel* (claro) y *Tinta* (oscuro). La barra inferior del menú usa el contraste
+- **Posición del menú a elección**: en *Menú → Posición del menú* puedes anclarlo **abajo** (por
+  defecto), **arriba** o como **panel lateral izquierdo**. La barra asoma en ese borde, se despliega
+  al hacer clic y el menú abierto se adapta a cada orientación; la elección se guarda entre
+  sesiones.
+- **Dos temas**: *Papel* (claro) y *Tinta* (oscuro). La barra del menú usa el contraste
   invertido de cada tema (negra en Papel, gris clara en Tinta) y el menú desplegado siempre usa la
   hoja oscura editorial. Se cambian desde la cabecera o desde el menú y se recuerdan entre sesiones.
 - **Bilingüe**: toda la interfaz y las plantillas cambian entre español e inglés al instante.
@@ -89,6 +93,10 @@ sin Electron ni webview.
 | Menú desplegable | Plantillas |
 |---|---|
 | ![Menu](docs/screenshots/menu.png) | ![Templates](docs/screenshots/templates.png) |
+
+| Menú lateral (izquierda) | Menú superior |
+|---|---|
+| ![Left menu](docs/screenshots/menu-left.png) | ![Top menu](docs/screenshots/menu-top.png) |
 
 | Espacio de trabajo (tinta) | Esquema de secciones |
 |---|---|
@@ -119,7 +127,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 97 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 99 pruebas (incluye compilación real con TeX Live)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
 ```
@@ -144,12 +152,13 @@ vista previa de fórmulas en vivo.
   *Guardar como plantilla* pide un nombre y guarda el documento actual en
   `%APPDATA%\GacerTex\templates`; *Abrir carpeta de plantillas* la muestra en el Explorador para
   editar, renombrar o borrar tus `.tex`.
-- **Hoja inferior «Menú»**: asoma 32 px; al pasar el ratón crece a 56 px y al hacer clic se
-  despliega desde abajo ocupando ~68 % de la ventana, dejando visibles arriba la cabecera y parte
-  del código y del documento (atenuados), con filas numeradas y animación escalonada. Un clic en
-  la zona visible o `Esc` la cierran:
+- **Hoja de menú reubicable**: por defecto asoma 32 px abajo; al pasar el ratón crece a 56 px y al
+  hacer clic se despliega ocupando ~68 % de la ventana, dejando visible el resto (atenuado), con
+  filas numeradas y animación escalonada. En *Posición del menú* puedes cambiarla a una barra
+  superior o a un riel lateral izquierdo que se ensancha como panel al hacer clic. Un clic en la
+  zona visible o `Esc` la cierran:
   `01 Nuevo documento · 02 Abrir archivo · 03 Guardar · 04 Compilar · 05 Exportar PDF ·
-  06 Plantillas · 07 Motor · 08 Tema · 09 Idioma`.
+  06 Plantillas · 07 Motor · 08 Tema · 09 Idioma · 10 Posición del menú`.
 - **Editor**: el botón *Esquema* abre o cierra el índice de secciones; hacer clic en una línea del
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
   editor se desplaza para mantener visible el cursor. Escribir `$`, `$$`, `\(` o `\[` completa el
@@ -180,8 +189,8 @@ vista previa de fórmulas en vivo.
 - `state.blood`: `State`, `Msg`, `MenuAction`, la función pura `app_on`, el modelo del editor
   (selección, teclado, portapapeles, esquema, SyncTeX), `sync_formula_preview` y
   `reveal_editor_caret`.
-- `views.blood`: dibujo declarativo (cabecera, portada, hoja inferior, paneles, esquema, pestaña
-  flotante de fórmula, vista previa, diagnósticos, avisos).
+- `views.blood`: dibujo declarativo (cabecera, portada, hoja/panel de menú reubicable, paneles,
+  esquema, pestaña flotante de fórmula, vista previa, diagnósticos, avisos).
 - `editor_view.blood` + `editor_core.blood`: editor de código propio (filas ajustadas, números de
   línea, resaltado por tokens, selección y cursor) y matemáticas puras de ajuste/cursor sobre
   `ui.doc.Document`.
@@ -208,9 +217,10 @@ comprueba guardado, compilación, SyncTeX de ida y vuelta y rasterizado de fórm
 
 `--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--formula` (coloca el
 cursor en una fórmula para la captura), `--complete` (abre el autocompletado al final del
-documento), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignora los ajustes guardados),
-`--hover <x> <y>` (simula el puntero para capturas), `--zoom <pct>` y `--pan <pt>` (vista previa
-ampliada). Se usaron para generar las imágenes de `docs/screenshots`.
+documento), `--menu`, `--templates`, `--positions` (abre el selector de posición del menú),
+`--menu-pos <bottom|top|left>` (ancla el menú en ese borde), `--ink`, `--en`, `--fresh` (ignora los
+ajustes guardados), `--hover <x> <y>` (simula el puntero para capturas), `--zoom <pct>` y
+`--pan <pt>` (vista previa ampliada). Se usaron para generar las imágenes de `docs/screenshots`.
 
 ### Estado y siguientes pasos
 
@@ -234,9 +244,10 @@ documentos por carpeta).
 ## English
 
 GacerTex is a LaTeX editor for Windows with an editorial interface: tightly tracked Inter Tight
-type, a paper-and-ink palette, 1 px hairlines, a black bottom sheet that peeks 32 px and grows on
-hover, and a recent documents list with hover thumbnails. The whole program is written in Blood
-and draws its window with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
+type, a paper-and-ink palette, 1 px hairlines, a black menu sheet that peeks and grows on hover
+(and can be docked at the bottom, top or as a left sidebar), and a recent documents list with
+hover thumbnails. The whole program is written in Blood and draws its window with Direct3D 12 and
+DirectWrite (`pkg/ui`); there is no Electron or webview.
 
 ### Features
 
@@ -279,7 +290,10 @@ and draws its window with Direct3D 12 and DirectWrite (`pkg/ui`); there is no El
   template; your `.tex` files live in `%APPDATA%\GacerTex\templates` and appear in the same
   templates sheet for one-click new documents. *Open templates folder* opens that folder in
   Explorer.
-- **Two themes**: *Paper* (light) and *Ink* (dark). The bottom menu bar uses each theme's inverted
+- **Pick where the menu lives**: in *Menu → Menu position* you can dock it at the **bottom**
+  (default), the **top** or as a **left sidebar**. The bar peeks from that edge and unfolds on
+  click, and the open menu adapts to each orientation; the choice is remembered between sessions.
+- **Two themes**: *Paper* (light) and *Ink* (dark). The menu bar uses each theme's inverted
   contrast (black in Paper, light grey in Ink) while the expanded menu always uses the dark
   editorial sheet. Switch from the header or the menu; the choice is remembered.
 - **Bilingual UI**: every label and template switches between Spanish and English instantly.
@@ -309,7 +323,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 97 tests (includes real TeX Live compilation)
+blood test                                   # 99 tests (includes real TeX Live compilation)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
 ```
@@ -331,12 +345,13 @@ Open `examples/articulo.tex` from the home view, or run
 - **Templates**: the *Templates* menu lists the three built-ins plus your own templates. *Save as
   template* asks for a name and saves the current document into `%APPDATA%\GacerTex\templates`;
   *Open templates folder* shows it in Explorer so you can edit, rename or delete your `.tex` files.
-- **Bottom “Menu” sheet**: peeks 32 px, grows to 56 px on hover, and slides up on click to cover
-  about 68 % of the window, leaving the header and the top of the code and the document visible
-  above it (dimmed), with numbered rows and a staggered entrance. Clicking the visible area or
+- **Relocatable menu sheet**: by default it peeks 32 px at the bottom; on hover it grows to 56 px
+  and on click it unfolds to cover about 68 % of the window, leaving the rest visible (dimmed),
+  with numbered rows and a staggered entrance. Under *Menu position* you can move it to a top bar
+  or to a left rail that widens into a sidebar panel when clicked. Clicking the visible area or
   pressing `Esc` closes it:
   `01 New document · 02 Open file · 03 Save · 04 Typeset · 05 Export PDF · 06 Templates ·
-  07 Engine · 08 Theme · 09 Language`.
+  07 Engine · 08 Theme · 09 Language · 10 Menu position`.
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
   caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. Typing `\` opens
@@ -364,8 +379,8 @@ Open `examples/articulo.tex` from the home view, or run
 - `state.blood`: `State`, `Msg`, `MenuAction`, the pure `app_on` update, the editor model
   (selection, keyboard, clipboard, outline, SyncTeX), `sync_formula_preview` and
   `reveal_editor_caret`.
-- `views.blood`: declarative drawing (header, home, bottom sheet, panes, outline, floating formula
-  tab, preview, diagnostics, toast).
+- `views.blood`: declarative drawing (header, home, relocatable menu sheet/sidebar, panes, outline,
+  floating formula tab, preview, diagnostics, toast).
 - `editor_view.blood` + `editor_core.blood`: custom code editor (wrapped rows, line numbers,
   token highlighting, selection and caret) plus pure wrap/caret math over `ui.doc.Document`.
 - `latex_syntax.blood` + `latex_outline.blood` + `latex_math.blood`: LaTeX tokenizer, section
@@ -391,9 +406,10 @@ saving, builds, two-way SyncTeX and formula rasterization.
 
 `--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--formula` (place the
 caret inside a formula for the capture), `--complete` (open autocomplete at the end of the
-document), `--menu`, `--templates`, `--ink`, `--en`, `--fresh` (ignore saved preferences),
-`--hover <x> <y>` (simulate the pointer for captures), `--zoom <pct>` and `--pan <pt>` (zoomed
-preview). They were used to produce `docs/screenshots`.
+document), `--menu`, `--templates`, `--positions` (open the menu position picker),
+`--menu-pos <bottom|top|left>` (dock the menu on that edge), `--ink`, `--en`, `--fresh` (ignore
+saved preferences), `--hover <x> <y>` (simulate the pointer for captures), `--zoom <pct>` and
+`--pan <pt>` (zoomed preview). They were used to produce `docs/screenshots`.
 
 ### Status and roadmap
 

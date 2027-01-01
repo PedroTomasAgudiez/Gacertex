@@ -179,6 +179,9 @@ pub const SPLIT_MIN: f32 = 0.28
 pub const SPLIT_MAX: f32 = 0.72
 pub const SHEET_PEEK: f32 = 32.0
 pub const SHEET_PEEK_HOVER: f32 = 56.0
+/// Width of the collapsed left sidebar rail and of its hover preview.
+pub const SHEET_RAIL: f32 = 44.0
+pub const SHEET_RAIL_HOVER: f32 = 152.0
 /// Fraction of the window height the expanded bottom sheet covers, leaving the header and the
 /// top of the editor and preview visible above it.
 pub const SHEET_OPEN_FRAC: f32 = 0.68
@@ -191,6 +194,17 @@ pub fn sheet_open_height(vh: f32) -> f32 {
     let wanted = if frac < 300.0 { 300.0 } else { frac }
     let top_room = vh - 110.0
     let cap = if top_room < 220.0 { 220.0 } else { top_room }
+    if wanted > cap { cap } else { wanted }
+}
+
+/// Width of the expanded left sidebar for a window of width `vw`: about 36 % of the window,
+/// clamped between 360 and 460 pt and always leaving a strip of the document visible.
+@budget(max_heap_allocs: 0)
+pub fn sheet_open_width(vw: f32) -> f32 {
+    let frac = vw * 0.36
+    let wanted = if frac < 360.0 { 360.0 } else if frac > 460.0 { 460.0 } else { frac }
+    let side_room = vw - 150.0
+    let cap = if side_room < 260.0 { 260.0 } else { side_room }
     if wanted > cap { cap } else { wanted }
 }
 
@@ -208,6 +222,10 @@ test "expanded sheet leaves the top of the window visible" {
     assert sheet_open_height(760.0) <= 760.0 - 110.0
     assert sheet_open_height(500.0) <= 500.0 - 110.0
     assert sheet_open_height(300.0) == 220.0
+    assert sheet_open_width(1180.0) > 400.0 && sheet_open_width(1180.0) < 460.0
+    assert sheet_open_width(760.0) == 360.0
+    assert sheet_open_width(1180.0) <= 1180.0 - 150.0
+    assert sheet_open_width(420.0) == 270.0
 }
 
 test "palettes disagree on background lightness" {
