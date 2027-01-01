@@ -12,6 +12,7 @@ test "activating New document on the home view opens the editor with the article
     assert s.screen == .Edit
     assert s.doc.textdoc.text().contains("\\documentclass")
     assert s.doc.textdoc.text().contains("\\begin{document}")
+    assert s.doc.textdoc.text().contains(r"\#Santakaenjoyer en el chat")
     assert s.sheet_open == false
 }
 

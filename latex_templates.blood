@@ -1,8 +1,9 @@
 /// Starter documents for new files and the Templates sheet.
 namespace gacertex
 
-@derive(Copy, Eq) pub enum TemplateKind { Article, Report, Letter }
+@derive(Copy, Eq) pub enum TemplateKind { Default, Article, Report, Letter }
 
+/// Templates listed in the Templates sheet. `Default` is used by New document.
 pub const TEMPLATES: [TemplateKind; 3] = [
     TemplateKind.Article,
     TemplateKind.Report,
@@ -11,6 +12,7 @@ pub const TEMPLATES: [TemplateKind; 3] = [
 
 pub fn TemplateKind.title(kind: TemplateKind, lang: Lang) -> str {
     match kind {
+        .Default => t(lang, .TemplateDefault)
         .Article => t(lang, .TemplateArticle)
         .Report => t(lang, .TemplateReport)
         .Letter => t(lang, .TemplateLetter)
@@ -19,6 +21,7 @@ pub fn TemplateKind.title(kind: TemplateKind, lang: Lang) -> str {
 
 pub fn TemplateKind.description(kind: TemplateKind, lang: Lang) -> str {
     match kind {
+        .Default => t(lang, .TemplateDefaultDesc)
         .Article => t(lang, .TemplateArticleDesc)
         .Report => t(lang, .TemplateReportDesc)
         .Letter => t(lang, .TemplateLetterDesc)
@@ -27,6 +30,8 @@ pub fn TemplateKind.description(kind: TemplateKind, lang: Lang) -> str {
 
 pub fn template_source(kind: TemplateKind, lang: Lang) -> str {
     match (kind, lang) {
+        (.Default, .Es) => DEFAULT_TEMPLATE
+        (.Default, .En) => DEFAULT_TEMPLATE
         (.Article, .Es) => ARTICLE_ES
         (.Article, .En) => ARTICLE_EN
         (.Report, .Es) => REPORT_ES
@@ -39,6 +44,8 @@ pub fn template_source(kind: TemplateKind, lang: Lang) -> str {
 /// Suggested file name for a freshly saved template document.
 pub fn template_file_name(kind: TemplateKind, lang: Lang) -> str {
     match (kind, lang) {
+        (.Default, .Es) => "Default.tex"
+        (.Default, .En) => "Default.tex"
         (.Article, .Es) => "articulo.tex"
         (.Article, .En) => "article.tex"
         (.Report, .Es) => "informe.tex"
@@ -47,6 +54,26 @@ pub fn template_file_name(kind: TemplateKind, lang: Lang) -> str {
         (.Letter, .En) => "letter.tex"
     }
 }
+
+priv const DEFAULT_TEMPLATE: str = r"\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{amsmath, amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{hyperref}
+
+\title{Article title}
+\author{Your name}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\#Santakaenjoyer en el chat
+
+\end{document}
+"
 
 priv const ARTICLE_ES: str = r"\documentclass[11pt]{article}
 \usepackage[T1]{fontenc}
@@ -243,4 +270,9 @@ test "templates are non-empty and bilingual" {
     assert template_file_name(.Article, .Es) == "articulo.tex"
     assert template_file_name(.Letter, .En) == "letter.tex"
     assert TEMPLATES.len() == 3u64
+    let def_es = template_source(.Default, .Es)
+    assert def_es == template_source(.Default, .En)
+    assert def_es.contains(r"\#Santakaenjoyer en el chat")
+    assert def_es.contains("\\usepackage[english]{babel}")
+    assert template_file_name(.Default, .Es) == "Default.tex"
 }

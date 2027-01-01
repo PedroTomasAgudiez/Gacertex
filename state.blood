@@ -1030,7 +1030,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
                 .NewDoc => {
                     s.sheet_open = false
                     s.sheet_view = .Menu
-                    request_new(mut s, .Article)
+                    request_new(mut s, .Default)
                 }
                 .Open => {
                     s.sheet_open = false
@@ -1082,7 +1082,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
                 schedule_home_reveal(s, mut cmds)
             }
         }
-        .NewDoc => request_new(mut s, .Article),
+        .NewDoc => request_new(mut s, .Default),
         .OpenDialog => request_open(mut s),
         .OpenRecent(i) => {
             if i < s.recent.len() {
@@ -1433,6 +1433,8 @@ test "new document installs template and marks workspace" {
     assert s.screen == .Edit
     assert s.doc.dirty == false
     assert s.doc.textdoc.text().contains("\\documentclass")
+    assert s.doc.textdoc.text().contains(r"\#Santakaenjoyer en el chat")
+    assert s.suggested_name == "Default.tex"
     assert s.doc.path is .None
     assert s.editor.selection.caret == 0u64
 }

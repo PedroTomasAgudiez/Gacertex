@@ -123,8 +123,9 @@ vista previa de fórmulas en vivo.
 
 ### Uso
 
-- **Portada**: *Nuevo documento* crea un artículo a partir de la plantilla; *Abrir archivo* usa el
-  diálogo nativo de Windows; las filas de *Documentos recientes* reabren el archivo.
+- **Portada**: *Nuevo documento* crea un documento con la plantilla predeterminada (`Default.tex`);
+  *Abrir archivo* usa el diálogo nativo de Windows; las filas de *Documentos recientes* reabren el
+  archivo.
 - **Plantillas**: en el menú *Plantillas* están las tres integradas y tus plantillas propias.
   *Guardar como plantilla* pide un nombre y guarda el documento actual en
   `%APPDATA%\GacerTex\templates`; *Abrir carpeta de plantillas* la muestra en el Explorador para
@@ -297,8 +298,8 @@ Open `examples/articulo.tex` from the home view, or run
 
 ### Usage
 
-- **Home**: *New document* starts from the article template; *Open file* uses the native Windows
-  dialog; *Recent documents* rows reopen their file.
+- **Home**: *New document* starts from the default template (`Default.tex`); *Open file* uses the
+  native Windows dialog; *Recent documents* rows reopen their file.
 - **Templates**: the *Templates* menu lists the three built-ins plus your own templates. *Save as
   template* asks for a name and saves the current document into `%APPDATA%\GacerTex\templates`;
   *Open templates folder* shows it in Explorer so you can edit, rename or delete your `.tex` files.

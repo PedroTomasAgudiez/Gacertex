@@ -55,6 +55,8 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     RecentEmpty
     RecentHint
     // Template names and descriptions
+    TemplateDefault
+    TemplateDefaultDesc
     TemplateArticle
     TemplateArticleDesc
     TemplateReport
@@ -143,6 +145,8 @@ priv fn es_text(key: Text) -> str {
         .RecentHeading => "Documentos recientes"
         .RecentEmpty => "Todavía no hay documentos. Abre un archivo .tex o empieza con una plantilla."
         .RecentHint => "Haz clic en una fila para abrirla"
+        .TemplateDefault => "Predeterminada"
+        .TemplateDefaultDesc => "Documento inicial de GacerTex."
         .TemplateArticle => "Artículo"
         .TemplateArticleDesc => "Papel académico con resumen, secciones, fórmula y lista."
         .TemplateReport => "Informe"
@@ -222,6 +226,8 @@ priv fn en_text(key: Text) -> str {
         .RecentHeading => "Recent documents"
         .RecentEmpty => "No documents yet. Open a .tex file or start from a template."
         .RecentHint => "Click a row to open it"
+        .TemplateDefault => "Default"
+        .TemplateDefaultDesc => "GacerTex starter document."
         .TemplateArticle => "Article"
         .TemplateArticleDesc => "Academic paper with abstract, sections, a formula and a list."
         .TemplateReport => "Report"
