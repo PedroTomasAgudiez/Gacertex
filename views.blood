@@ -196,15 +196,20 @@ pub fn draw_sheet(s: State, p: Palette, mut v: ui.View<Msg>) {
     let hovered = v.hover_within(sheet_id)
     let target_h = if s.sheet_open { vh } else if hovered { SHEET_PEEK_HOVER } else { SHEET_PEEK }
     let hh = v.spring("sheet_h", target_h, motion.SETTLE)
+    // The expanded menu always uses the dark editorial sheet (the one the Paper theme shows).
+    // Only the collapsed peek strip follows the active theme's inverted colors, so in the Ink
+    // theme the bar stays white while the open menu is dark.
+    let menu_p = palette(ThemeKind.Paper)
+    let surf = if s.sheet_open { menu_p } else { p }
     let sheet_st = v.style(ui.Style {
-        bg: .Some(p.inverse_bg)
+        bg: .Some(surf.inverse_bg)
         clip_children: true
         overlay: s.sheet_open
         blocks_input: s.sheet_open
     })
     v.col("sheet", ui.Box { w: .Fill, h: .Fixed { pt: hh }, style: sheet_st }) { mut v =>
         if s.sheet_open {
-            draw_sheet_open(s, p, mut v)
+            draw_sheet_open(s, menu_p, mut v)
         } else {
             draw_sheet_peek(s, p, mut v, hh, hovered)
         }

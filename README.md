@@ -31,8 +31,9 @@ en Blood y dibuja su ventana con Direct3D 12 y DirectWrite (`pkg/ui`), sin Elect
   (`archivo:línea: mensaje`), errores `!` y avisos (referencias, cajas *overfull/underfull*). Al
   hacer clic en una fila, el cursor del editor salta a esa línea.
 - **Plantillas bilingües**: artículo, informe y carta, en español o inglés según el idioma activo.
-- **Dos temas**: *Papel* (claro) y *Tinta* (oscuro), con la hoja del menú siempre en contraste
-  invertido. Se cambian desde la cabecera o desde el menú y se recuerdan entre sesiones.
+- **Dos temas**: *Papel* (claro) y *Tinta* (oscuro). La barra inferior del menú usa el contraste
+  invertido de cada tema (negra en Papel, blanca en Tinta) y el menú desplegado siempre usa la hoja
+  oscura editorial. Se cambian desde la cabecera o desde el menú y se recuerdan entre sesiones.
 - **Bilingüe**: toda la interfaz y las plantillas cambian entre español e inglés al instante.
 - **Recientes con miniaturas**: la portada muestra los últimos documentos; al pasar el ratón por una
   fila aparece la miniatura de la primera página y la línea divisoria se vuelve tinta.
@@ -158,8 +159,9 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
   caret to that line.
 - **Bilingual templates**: article, report and letter, in Spanish or English following the active
   language.
-- **Two themes**: *Paper* (light) and *Ink* (dark), with the menu sheet always in inverted
-  contrast. Switch from the header or the menu; the choice is remembered.
+- **Two themes**: *Paper* (light) and *Ink* (dark). The bottom menu bar uses each theme's inverted
+  contrast (black in Paper, white in Ink) while the expanded menu always uses the dark editorial
+  sheet. Switch from the header or the menu; the choice is remembered.
 - **Bilingual UI**: every label and template switches between Spanish and English instantly.
 - **Recent documents with thumbnails**: the home view lists recent files; hovering a row reveals
   the first-page thumbnail and turns its hairline to ink.
