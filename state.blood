@@ -108,6 +108,8 @@ pub struct CompletionState {
     pub start: u64 = 0u64
     pub query: str = ""
     pub in_math: bool = false
+    /// True while completing an environment name inside `\begin{...}` / `\end{...}`.
+    pub env: bool = false
     pub index: u64 = 0u64
     pub suppress_start: u64 = 18446744073709551615u64
 }
@@ -1186,6 +1188,7 @@ pub fn normalize_paste(raw: str) -> str {
 
 priv fn completion_close_clear(mut s: State) {
     s.completion.open = false
+    s.completion.env = false
     s.completion.index = 0u64
     s.completion.suppress_start = 18446744073709551615u64
 }
@@ -1201,19 +1204,21 @@ fn update_completion_after_edit(mut s: State) {
         completion_context(text, caret)
     }
     if ctx is .Some(c) {
-        if c.start == s.completion.suppress_start {
+        if c.start == s.completion.suppress_start && c.env == s.completion.env {
             s.completion.open = false
             return
         }
         let count = {
-            let items = filter_completions(c.query, c.in_math)
+            let mode = if c.env { CompletionMode.Environment } else if c.in_math { CompletionMode.Math } else { CompletionMode.Text }
+            let items = filter_for_mode(c.query, mode)
             items.len()
         }
         let changed = s.completion.start != c.start || s.completion.query != c.query
-            || s.completion.in_math != c.in_math
+            || s.completion.in_math != c.in_math || s.completion.env != c.env
         s.completion.start = c.start
         s.completion.query = c.query.clone()
         s.completion.in_math = c.in_math
+        s.completion.env = c.env
         if changed { s.completion.index = 0u64 }
         if count == 0u64 {
             s.completion.open = false
@@ -1225,6 +1230,7 @@ fn update_completion_after_edit(mut s: State) {
         s.completion.open = false
         s.completion.query = ""
         s.completion.in_math = false
+        s.completion.env = false
         s.completion.index = 0u64
         s.completion.suppress_start = 18446744073709551615u64
     }
@@ -1232,7 +1238,8 @@ fn update_completion_after_edit(mut s: State) {
 
 priv fn completion_move(mut s: State, delta: i64) {
     let count = {
-        let items = filter_completions(s.completion.query, s.completion.in_math)
+        let mode = if s.completion.env { CompletionMode.Environment } else if s.completion.in_math { CompletionMode.Math } else { CompletionMode.Text }
+        let items = filter_for_mode(s.completion.query, mode)
         items.len()
     }
     if count == 0u64 { return }
@@ -1248,19 +1255,29 @@ priv fn accept_completion(mut s: State, i: u64) {
     if !s.completion.open { return }
     let start = s.completion.start
     let caret = s.editor.selection.caret
+    let is_env = s.completion.env
+    let mode = if s.completion.env { CompletionMode.Environment } else if s.completion.in_math { CompletionMode.Math } else { CompletionMode.Text }
     let insert = {
-        let items = filter_completions(s.completion.query, s.completion.in_math)
+        let items = filter_for_mode(s.completion.query, mode)
         if i >= items.len() { return }
         items[i].insert.clone()
     }
     let back = {
-        let items = filter_completions(s.completion.query, s.completion.in_math)
+        let items = filter_for_mode(s.completion.query, mode)
         if i >= items.len() { return }
         items[i].caret_back
     }
     if start > caret || caret > s.doc.textdoc.len() {
         completion_close_clear(mut s)
         return
+    }
+    if is_env {
+        // Complete the closing brace too when the user typed `\begin{...` without a snippet.
+        let needs_brace = {
+            let text = s.doc.textdoc.text()
+            caret >= text.len() || text.byte(caret) != 125u8
+        }
+        if needs_brace { insert.push("}") }
     }
     s.editor.selection = ui.doc.Selection { anchor: start, caret }
     if editor_replace(mut s, move insert) {
@@ -1273,6 +1290,9 @@ priv fn accept_completion(mut s: State, i: u64) {
     s.completion.open = false
     s.completion.index = 0u64
     s.reveal_caret = true
+    sync_begin_end(mut s)
+    // Opening `\begin{}` from completion immediately offers environment names inside the braces.
+    update_completion_after_edit(mut s)
 }
 
 /// Inserts pasted clipboard text at the editor selection.
@@ -2630,6 +2650,53 @@ test "nested begin environments insert their own end and keep the outer end" {
         let _ = app_on(mut u, Msg.EditorKey { key: ui.KeyIn.Backspace, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
     }
     assert u.doc.textdoc.text() == "\\begin{foo}\n\\begin{}\n\\end{foo}"
+}
+
+test "environment autocomplete completes names inside begin and end braces" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    for ch in [92u32, 98u32, 101u32, 103u32, 105u32, 110u32, 123u32] {
+        test_type_char(mut s, ch)
+    }
+    assert s.doc.textdoc.text() == r"\begin{"
+    assert s.completion.open && s.completion.env && s.completion.query == ""
+    assert s.completion.index == 0u64
+    test_type_char(mut s, 105u32)
+    test_type_char(mut s, 116u32)
+    assert s.completion.open && s.completion.env && s.completion.query == "it"
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Tab, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert !s.completion.open
+    assert s.doc.textdoc.text() == "\\begin{itemize}\n\\end{itemize}"
+    assert s.editor.selection.caret == 15u64
+    // `\end{...}` offers the same environment names and completes the missing brace.
+    let .Some(e) = new_state(r"\end{eq") else { assert false; return }
+    e.screen = .Edit
+    e.editor.selection = ui.doc.Selection { anchor: 7u64, caret: 7u64 }
+    update_completion_after_edit(mut e)
+    assert e.completion.open && e.completion.env && e.completion.query == "eq"
+    let _ = app_on(mut e, Msg.EditorKey { key: ui.KeyIn.Tab, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert e.doc.textdoc.text() == r"\end{equation}"
+    assert !e.completion.open
+}
+
+test "begin snippet opens environment suggestions and accepting one mirrors the end" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    test_type_char(mut s, 92u32)
+    test_type_char(mut s, 98u32)
+    test_type_char(mut s, 101u32)
+    test_type_char(mut s, 103u32)
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Tab, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == r"\begin{}"
+    assert s.completion.open && s.completion.env && s.completion.query == ""
+    assert s.completion.start == 7u64
+    test_type_char(mut s, 105u32)
+    test_type_char(mut s, 116u32)
+    assert s.completion.open && s.completion.env && s.completion.query == "it"
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Tab, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "\\begin{itemize}\n\\end{itemize}"
+    assert s.editor.selection.caret == 14u64
+    assert !s.completion.open
 }
 
 test "typing dollar auto-closes inline math and skips its closing dollar" {

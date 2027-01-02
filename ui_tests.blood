@@ -409,6 +409,41 @@ test "stale syntax tokens never slice inside multibyte characters" {
     assert s.doc.textdoc.text() == r"^2$x$ ñ"
 }
 
+test "environment completion appears inside begin braces and fills the name" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "")
+    s.win_w = 1180.0
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let first_row_y = HEADER_H + 1.0 + 52.0 + 8.0 + 8.0
+    w.input_with(mut s, .Down { x: 45.0, y: first_row_y }, app_draw, app_on)
+    w.input_with(mut s, .Up { x: 45.0, y: first_row_y }, app_draw, app_on)
+    for ch in [92u32, 98u32, 101u32, 103u32] {
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch }, mods: ui.Mods {} }, app_draw, app_on)
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.completion.open && !s.completion.env && s.completion.query == "beg"
+    w.input_with(mut s, .Key { key: ui.KeyIn.Tab, mods: ui.Mods {} }, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.doc.textdoc.text() == r"\begin{}"
+    assert s.completion.open && s.completion.env && s.completion.query == ""
+    let popup = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("completion_layer").child("completion")
+    let r = w.rect_of(popup) ?? ui.Rect.zero()
+    assert r.w > 100.0 && r.h > 100.0
+    for ch in [105u32, 116u32] {
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch }, mods: ui.Mods {} }, app_draw, app_on)
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.completion.open && s.completion.env && s.completion.query == "it"
+    w.input_with(mut s, .Key { key: ui.KeyIn.Tab, mods: ui.Mods {} }, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert s.doc.textdoc.text() == "\\begin{itemize}\n\\end{itemize}"
+    assert s.editor.selection.caret == 14u64
+    assert !s.completion.open
+}
+
 test "build log dropdown opens from the editor header, copies and closes" {
     let .Some(s) = new_state("") else { assert false; return }
     install_doc(mut s, .None, "Sin título", "hola")

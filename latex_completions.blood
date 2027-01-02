@@ -13,10 +13,12 @@ pub struct CompletionItem {
 }
 
 pub struct CompletionContext {
-    /// Byte offset of the triggering backslash.
+    /// Byte offset of the triggering backslash (commands) or first character inside `\begin{`/`\end{`.
     pub start: u64
     pub query: str
     pub in_math: bool
+    /// True while completing an environment name inside `\begin{...}` or `\end{...}`.
+    pub env: bool = false
 }
 
 priv fn is_cmd_char(b: u8) -> bool {
@@ -97,10 +99,118 @@ hat|{}|1|1|Sombrero|Hat accent
 overline|{}|1|1|Barra superior|Overline
 "
 
-/// Active command-token context ending at `caret` (only when the caret is at the token's end).
+/// Environment catalog format: name|description_es|description_en, most common first.
+priv const ENV_CATALOG: str = r"document|Documento|Document
+itemize|Lista con viñetas|Bulleted list
+enumerate|Lista numerada|Numbered list
+equation|Ecuación numerada|Numbered equation
+equation*|Ecuación sin número|Unnumbered equation
+align|Ecuaciones alineadas|Aligned equations
+align*|Ecuaciones alineadas sin número|Unnumbered aligned equations
+figure|Figura flotante|Floating figure
+figure*|Figura a doble columna|Two-column figure
+table|Tabla flotante|Floating table
+table*|Tabla a doble columna|Two-column table
+tabular|Tabla de filas y columnas|Tabular table
+center|Centrar contenido|Centered content
+flushleft|Alinear a la izquierda|Left-aligned content
+flushright|Alinear a la derecha|Right-aligned content
+abstract|Resumen|Abstract
+quote|Cita corta|Short quotation
+quotation|Cita larga|Long quotation
+verse|Verso|Verse
+verbatim|Texto literal|Verbatim text
+lstlisting|Bloque de código|Code listing
+minted|Código con resaltado|Highlighted code
+theorem|Teorema|Theorem
+lemma|Lema|Lemma
+definition|Definición|Definition
+corollary|Corolario|Corollary
+proof|Demostración|Proof
+remark|Observación|Remark
+example|Ejemplo|Example
+minipage|Página local|Minipage
+array|Matriz en modo matemático|Math array
+cases|Casos|Cases
+matrix|Matriz|Matrix
+pmatrix|Matriz entre paréntesis|Parenthesized matrix
+bmatrix|Matriz entre corchetes|Bracketed matrix
+aligned|Bloque alineado|Aligned block
+gathered|Bloque centrado|Gathered block
+split|Ecuación partida|Split equation
+subequations|Subecuaciones|Subequations
+gather|Ecuaciones centradas|Centered equations
+gather*|Ecuaciones centradas sin número|Unnumbered centered equations
+multline|Ecuación multilínea|Multiline equation
+multline*|Ecuación multilínea sin número|Unnumbered multiline equation
+eqnarray|Ecuaciones con eqnarray|Eqnarray equations
+eqnarray*|Ecuaciones con eqnarray sin número|Unnumbered eqnarray equations
+displaymath|Matemáticas en bloque|Display math
+math|Matemáticas en línea|Inline math
+titlepage|Página de título|Title page
+thebibliography|Bibliografía|Bibliography
+tikzpicture|Dibujo TikZ|TikZ picture
+frame|Diapositiva beamer|Beamer frame
+columns|Columnas beamer|Beamer columns
+column|Columna beamer|Beamer column
+wrapfigure|Figura rodeada de texto|Text-wrapped figure
+landscape|Página apaisada|Landscape page
+"
+
+priv fn comp_env_char(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8) || b == 42u8 || b == 64u8 || b == 45u8 || b == 95u8 || b == 58u8
+}
+
+priv fn comp_env_matches(text: str, at: u64, needle: str) -> bool {
+    let m = needle.len()
+    if at > text.len() || m > text.len() - at { return false }
+    let k: u64 = 0
+    while k < m {
+        if text.byte(at + k) != needle.byte(k) { return false }
+        k += 1u64
+    }
+    true
+}
+
+/// True when `caret` sits inside the braces of an unescaped `\begin{...}` or `\end{...}` token,
+/// at the end of the partial environment name. `start` is the byte after the opening `{`.
+pub fn environment_completion_context(text: str, caret: u64) -> Option<CompletionContext> {
+    let n = text.len()
+    let c = std.num.min<u64>(caret, n)
+    if c < n && comp_env_char(text.byte(c)) { return .None }
+    let i = c
+    while i > 0u64 && comp_env_char(text.byte(i - 1u64)) { i -= 1u64 }
+    let begin_prefix = r"\begin{"
+    let end_prefix = r"\end{"
+    let start = if i >= begin_prefix.len() && comp_env_matches(text, i - begin_prefix.len(), begin_prefix) {
+        i - begin_prefix.len()
+    } else if i >= end_prefix.len() && comp_env_matches(text, i - end_prefix.len(), end_prefix) {
+        i - end_prefix.len()
+    } else {
+        return .None
+    }
+    let run_start = start
+    while run_start > 0u64 && text.byte(run_start - 1u64) == 92u8 { run_start -= 1u64 }
+    if ((start + 1u64 - run_start) % 2u64) == 0u64 { return .None }
+    let line_start = line_home(text, start)
+    let j = line_start
+    while j < start {
+        if text.byte(j) == 37u8 {
+            let k = j
+            while k > line_start && text.byte(k - 1u64) == 92u8 { k -= 1u64 }
+            if ((j - k) % 2u64) == 0u64 { return .None }
+        }
+        j += 1u64
+    }
+    .Some(CompletionContext { start: i, query: text[i..c].clone(), in_math: false, env: true })
+}
+
+/// Active command or environment-name context ending at `caret` (only at the token's end).
 pub fn completion_context(text: str, caret: u64) -> Option<CompletionContext> {
     let n = text.len()
     let c = std.num.min<u64>(caret, n)
+    if environment_completion_context(text, c) is .Some(ctx) { return .Some(ctx) }
     if c < n && is_cmd_char(text.byte(c)) { return .None }
     let i = c
     while i > 0u64 && is_cmd_char(text.byte(i - 1u64)) { i -= 1u64 }
@@ -112,7 +222,40 @@ pub fn completion_context(text: str, caret: u64) -> Option<CompletionContext> {
     let query = text[i..c].clone()
     let spans = scan_math_spans(text)
     let in_math = active_math_span(spans, c) is .Some(_)
-    .Some(CompletionContext { start: slash, query, in_math })
+    .Some(CompletionContext { start: slash, query, in_math, env: false })
+}
+
+/// Environment-name completions matching `query` by prefix (case-insensitive), capped at 8.
+pub fn filter_env_completions(query: str) -> Vec<CompletionItem> {
+    let out: Vec<CompletionItem> = []
+    let q = std.text.ascii_lower_str(query)
+    for raw in ENV_CATALOG.split("\n") {
+        if raw.len() == 0u64 { continue }
+        let p = raw.split("|")
+        if p.len() < 3u64 { continue }
+        let name = p[0].trim()
+        if q.len() > 0u64 {
+            let lower = std.text.ascii_lower_str(name)
+            if !lower.starts_with(q) { continue }
+        }
+        out.push(CompletionItem {
+            name: name.clone(), insert: name.clone(), caret_back: 0u64, in_math: false,
+            desc_es: p[1].trim().clone(), desc_en: p[2].trim().clone(),
+        })
+        if out.len() >= COMPLETION_LIMIT { return out }
+    }
+    out
+}
+
+@derive(Copy, Eq) pub enum CompletionMode { Text, Math, Environment }
+
+/// Picks the text-command, math-command or environment catalog for the active completion mode.
+pub fn filter_for_mode(query: str, mode: CompletionMode) -> Vec<CompletionItem> {
+    match mode {
+        .Environment => filter_env_completions(query),
+        .Math => filter_completions(query, true),
+        .Text => filter_completions(query, false),
+    }
 }
 
 /// Commands matching `query`, prioritizing commands relevant to the current math/text context.
@@ -198,4 +341,36 @@ test "completion filter is prefix based and context ranked" {
 test "latex logo completion keeps its capitalization" {
     let l = filter_completions("lat", false)
     assert l.len() == 1u64 && l[0].insert == r"\LaTeX"
+}
+
+test "environment completion triggers inside begin and end braces" {
+    let src = r"\begin{it"
+    let .Some(ctx) = completion_context(src, src.len()) else { assert false; return }
+    assert ctx.env && ctx.query == "it" && ctx.start == 7u64
+    let closed = r"\begin{it}"
+    let .Some(c2) = completion_context(closed, 9u64) else { assert false; return }
+    assert c2.env && c2.query == "it" && c2.start == 7u64
+    assert completion_context(closed, 10u64) is .None
+    assert completion_context(r"\begin{ite}", 9u64) is .None
+    let end_src = r"\end{eq"
+    let .Some(e) = completion_context(end_src, end_src.len()) else { assert false; return }
+    assert e.env && e.query == "eq" && e.start == 5u64
+    assert completion_context(r"% \begin{it", 11u64) is .None
+    assert completion_context(r"\\begin{it", 10u64) is .None
+}
+
+test "environment filter returns prefix matches and recommends common environments" {
+    let top = filter_env_completions("")
+    assert top.len() == COMPLETION_LIMIT
+    assert top[0].name == "document" && top[0].insert == "document" && top[0].caret_back == 0u64
+    let it = filter_env_completions("it")
+    assert it.len() == 1u64 && it[0].name == "itemize" && it[0].insert == "itemize"
+    let eq = filter_env_completions("EQ")
+    assert eq.len() == 4u64
+    assert eq[0].name == "equation" && eq[1].name == "equation*"
+    assert filter_env_completions("fig").len() == 2u64
+    assert filter_env_completions("zzz").len() == 0u64
+    assert filter_for_mode("it", .Environment)[0].insert == "itemize"
+    assert filter_for_mode("sec", .Text)[0].insert == r"\section"
+    assert filter_for_mode("", .Math)[0].insert == r"\frac{}{}"
 }

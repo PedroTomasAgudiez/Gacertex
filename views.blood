@@ -1155,7 +1155,7 @@ priv fn draw_completion_popup(s: State, p: Palette, mut v: ui.View<Msg>, items: 
             let cmd_col = if selected { p.formula_bg } else { p.formula_ink }
             let desc_col = if selected { p.formula_bg } else { p.formula_muted }
             let cmd_st = ink_style(mut v, mono_face(11.5, F_MONO_SEMI), cmd_col)
-            let label = "\\${item.name}"
+            let label = if s.completion.env { item.name.clone() } else { "\\${item.name}" }
             let desc = if s.lang is .Es { item.desc_es.clone() } else { item.desc_en.clone() }
             let desc_font = ui.Font { size_pt: 11.5, face: F_TEXT, line_height: 15.0, align: ui.TextAlign.Left }
             let desc_st = ink_style(mut v, desc_font, desc_col)
@@ -1217,7 +1217,8 @@ priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
             }
         }
         if s.completion.open {
-            let items = filter_completions(s.completion.query, s.completion.in_math)
+            let comp_mode = if s.completion.env { CompletionMode.Environment } else if s.completion.in_math { CompletionMode.Math } else { CompletionMode.Text }
+            let items = filter_for_mode(s.completion.query, comp_mode)
             if completion_geom(s, vw, vh, items.len()) is .Some(pos) {
                 v.col("completion_layer", ui.Box {
                     w: .Fill, h: .Fill
