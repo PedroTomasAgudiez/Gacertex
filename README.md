@@ -163,7 +163,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 113 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 114 pruebas (incluye compilación real con TeX Live)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
 ```
@@ -398,7 +398,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 113 tests (includes real TeX Live compilation)
+blood test                                   # 114 tests (includes real TeX Live compilation)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
 ```

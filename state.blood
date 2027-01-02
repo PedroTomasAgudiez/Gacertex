@@ -796,14 +796,14 @@ priv fn auto_end_after(text: str, after_brace: u64, indent: str) -> Option<AutoE
     .Some(AutoEndRange { name_start: ns, name_end: ne, block_end: ne + 1u64 })
 }
 
-/// Whether an unmatched `\end{name}` already follows `from`, respecting nested same-name envs.
-priv fn has_unmatched_end(text: str, from: u64, name: str) -> bool {
+/// Unclosed `\begin{name}` environments before `until`.
+priv fn env_balance_before(text: str, until_in: u64, name: str) -> u64 {
     let begin_needle = "\\begin{${name}}"
     let end_needle = "\\end{${name}}"
-    let n = text.len()
-    let i = std.num.min<u64>(from, n)
+    let until = std.num.min<u64>(until_in, text.len())
     let depth: u64 = 0u64
-    while i < n {
+    let i: u64 = 0u64
+    while i < until {
         let b = text.byte(i)
         if b == 37u8 {
             i = line_end(text, i)
@@ -816,15 +816,53 @@ priv fn has_unmatched_end(text: str, from: u64, name: str) -> bool {
                 continue
             }
             if bytes_match(text, i, end_needle) {
-                if depth == 0u64 { return true }
-                depth -= 1u64
+                if depth > 0u64 { depth -= 1u64 }
                 i += end_needle.len()
                 continue
             }
         }
         i += 1u64
     }
-    false
+    depth
+}
+
+/// Net `\end{name}` closes minus `\begin{name}` opens in the suffix starting at `from`.
+priv fn env_net_closing_after(text: str, from_in: u64, name: str) -> i64 {
+    let begin_needle = "\\begin{${name}}"
+    let end_needle = "\\end{${name}}"
+    let n = text.len()
+    let i = std.num.min<u64>(from_in, n)
+    let closing: i64 = 0i64
+    while i < n {
+        let b = text.byte(i)
+        if b == 37u8 {
+            i = line_end(text, i)
+            continue
+        }
+        if b == 92u8 && backslash_command_at(text, i) {
+            if bytes_match(text, i, begin_needle) {
+                closing -= 1i64
+                i += begin_needle.len()
+                continue
+            }
+            if bytes_match(text, i, end_needle) {
+                closing += 1i64
+                i += end_needle.len()
+                continue
+            }
+        }
+        i += 1u64
+    }
+    closing
+}
+
+/// Whether the `\end{...}` block right after the current `\begin` belongs to the current begin
+/// rather than to an enclosing environment (nested same-name envs must not steal outer ends).
+priv fn auto_end_is_ours(text: str, begin_start: u64, r: AutoEndRange) -> bool {
+    let old_name = text[r.name_start..r.name_end].clone()
+    let outer = env_balance_before(text, begin_start, old_name)
+    let closing = env_net_closing_after(text, r.block_end, old_name)
+    closing >= outer.to_i64()
 }
 
 /// Keeps `\end{...}` in sync with a `\begin{...}` environment while its name is typed inside
@@ -850,31 +888,45 @@ priv fn sync_begin_end(mut s: State) {
     }
     if e.name.len() == 0u64 {
         if auto is .Some(a) {
-            s.editor.selection = ui.doc.Selection { anchor: after_brace, caret: a.block_end }
-            let _ = editor_replace(mut s, "")
-            s.editor.selection = ui.doc.Selection { anchor: caret, caret }
-            s.reveal_caret = true
+            let ours = {
+                let text = s.doc.textdoc.text()
+                auto_end_is_ours(text, e.bs, a)
+            }
+            if ours {
+                s.editor.selection = ui.doc.Selection { anchor: after_brace, caret: a.block_end }
+                let _ = editor_replace(mut s, "")
+                s.editor.selection = ui.doc.Selection { anchor: caret, caret }
+                s.reveal_caret = true
+            }
         }
         return
     }
     if auto is .Some(a) {
-        let same = {
+        let ours = {
             let text = s.doc.textdoc.text()
-            text[a.name_start..a.name_end] == e.name
+            auto_end_is_ours(text, e.bs, a)
         }
-        if !same {
-            s.editor.selection = ui.doc.Selection { anchor: a.name_start, caret: a.name_end }
-            let _ = editor_replace(mut s, e.name.clone())
-            s.editor.selection = ui.doc.Selection { anchor: caret, caret }
-            s.reveal_caret = true
+        if ours {
+            let same = {
+                let text = s.doc.textdoc.text()
+                text[a.name_start..a.name_end] == e.name
+            }
+            if !same {
+                s.editor.selection = ui.doc.Selection { anchor: a.name_start, caret: a.name_end }
+                let _ = editor_replace(mut s, e.name.clone())
+                s.editor.selection = ui.doc.Selection { anchor: caret, caret }
+                s.reveal_caret = true
+            }
+            return
         }
-        return
     }
-    let exists = {
+    let need_end = {
         let text = s.doc.textdoc.text()
-        has_unmatched_end(text, after_brace, e.name)
+        let outer = env_balance_before(text, e.bs, e.name)
+        let closing = env_net_closing_after(text, after_brace, e.name)
+        closing <= outer.to_i64()
     }
-    if exists { return }
+    if !need_end { return }
     let insert = "\n${indent}\\end{${e.name}}"
     s.editor.selection = ui.doc.Selection { anchor: after_brace, caret: after_brace }
     if editor_replace(mut s, move insert) {
@@ -2486,6 +2538,39 @@ test "begin snippet mirrors the environment name in the inserted end while typin
     test_type_char(mut s, 120u32)
     assert s.doc.textdoc.text() == "\\begin{x}\n\\end{x}"
     assert s.editor.selection.caret == 8u64
+}
+
+test "nested begin environments insert their own end and keep the outer end" {
+    // Raw typing inside an outer environment: the inner end goes before the outer end.
+    let .Some(s) = new_state("\\begin{outer}\n\n\\end{outer}") else { assert false; return }
+    s.screen = .Edit
+    s.editor.selection = ui.doc.Selection { anchor: 14u64, caret: 14u64 }
+    for ch in [92u32, 98u32, 101u32, 103u32, 105u32, 110u32, 123u32, 105u32, 110u32, 110u32, 101u32, 114u32, 125u32] {
+        test_type_char(mut s, ch)
+    }
+    assert s.doc.textdoc.text() == "\\begin{outer}\n\\begin{inner}\n\\end{inner}\n\\end{outer}"
+    // Snippet flow: typing the inner name mirrors only the inner end, never the outer one.
+    let .Some(t) = new_state("\\begin{outer}\n\\begin{}\n\\end{outer}") else { assert false; return }
+    t.screen = .Edit
+    t.editor.selection = ui.doc.Selection { anchor: 21u64, caret: 21u64 }
+    for ch in [105u32, 110u32, 110u32, 101u32, 114u32] {
+        test_type_char(mut t, ch)
+    }
+    assert t.doc.textdoc.text() == "\\begin{outer}\n\\begin{inner}\n\\end{inner}\n\\end{outer}"
+    assert t.editor.selection.caret == 26u64
+    // Same-name nesting still gets a second end.
+    let .Some(u) = new_state("\\begin{foo}\n\\begin{}\n\\end{foo}") else { assert false; return }
+    u.screen = .Edit
+    u.editor.selection = ui.doc.Selection { anchor: 19u64, caret: 19u64 }
+    for ch in [102u32, 111u32, 111u32] {
+        test_type_char(mut u, ch)
+    }
+    assert u.doc.textdoc.text() == "\\begin{foo}\n\\begin{foo}\n\\end{foo}\n\\end{foo}"
+    // Removing the inner name deletes only the inner auto end; the outer end stays.
+    for _ in 0..3u64 {
+        let _ = app_on(mut u, Msg.EditorKey { key: ui.KeyIn.Backspace, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    }
+    assert u.doc.textdoc.text() == "\\begin{foo}\n\\begin{}\n\\end{foo}"
 }
 
 test "typing dollar auto-closes inline math and skips its closing dollar" {
