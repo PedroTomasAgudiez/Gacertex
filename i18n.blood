@@ -124,6 +124,12 @@ pub fn Lang.toggled(l: Lang) -> Lang {
     PreviewLabel
     DiagnosticsLabel
     NoDiagnostics
+    CompileLogButton
+    CompileLogTitle
+    CompileLogEmpty
+    CompileLogCopy
+    CompileLogCopied
+    CompileLogTruncated
     Compiling
     CompileOk
     CompileFailed
@@ -261,6 +267,12 @@ priv fn es_text(key: Text) -> str {
         .PreviewLabel => "Vista previa"
         .DiagnosticsLabel => "Diagnósticos"
         .NoDiagnostics => "Sin errores"
+        .CompileLogButton => "Registro"
+        .CompileLogTitle => "Registro de compilación"
+        .CompileLogEmpty => "Aún no hay ningún registro. Pulsa Compilar (Ctrl + Enter)."
+        .CompileLogCopy => "Copiar"
+        .CompileLogCopied => "Registro copiado"
+        .CompileLogTruncated => "Mostrando las últimas 1200 líneas. Copiar copia el registro completo."
         .Compiling => "Compilando…"
         .CompileOk => "Listo"
         .CompileFailed => "Error de compilación"
@@ -390,6 +402,12 @@ priv fn en_text(key: Text) -> str {
         .PreviewLabel => "Preview"
         .DiagnosticsLabel => "Diagnostics"
         .NoDiagnostics => "No errors"
+        .CompileLogButton => "Log"
+        .CompileLogTitle => "Build log"
+        .CompileLogEmpty => "No build log yet. Press Typeset (Ctrl + Enter)."
+        .CompileLogCopy => "Copy"
+        .CompileLogCopied => "Log copied"
+        .CompileLogTruncated => "Showing the last 1200 lines. Copy copies the full log."
         .Compiling => "Typesetting…"
         .CompileOk => "Done"
         .CompileFailed => "Compile failed"

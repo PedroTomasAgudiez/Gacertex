@@ -62,7 +62,10 @@ webview.
   `latexmk -pdf` (pdflatex con UTF-8/T1), probado con texto en español (tildes, eñes, `¿¡`,
   comillas angulares y `babel` en español). También puedes cambiar a `latexmk -xelatex` o
   `latexmk -lualatex` desde el menú. Al guardar un documento con TeX Live disponible se recompila
-  automáticamente y se actualizan diagnósticos y vista previa.
+  automáticamente y se actualizan diagnósticos y vista previa. El botón *Registro* de la cabecera
+  del editor despliega el transcript crudo de la última compilación (o la salida de `latexmk` si no
+  se generó `.log`), con su estado, botón *Copiar* y cierre con `×` o `Esc`; también muestra los
+  errores de compilación completos aunque no haya diagnósticos parseados.
 - **SyncTeX bidireccional**: con un documento guardado y compilado, el botón *SyncTeX* de la
   cabecera de la vista previa salta a la página correspondiente a la línea del cursor (búsqueda
   directa); un clic sobre la página de la vista previa lleva el cursor a la línea fuente que
@@ -126,6 +129,10 @@ webview.
 |---|---|
 | ![Formula preview](docs/screenshots/formula.png) | ![Diagnostics](docs/screenshots/diagnostics.png) |
 
+| Registro de compilación | |
+|---|---|
+| ![Build log](docs/screenshots/log.png) | |
+
 | Personalización | Temas |
 |---|---|
 | ![Customization](docs/screenshots/customize.png) | ![Themes](docs/screenshots/themes.png) |
@@ -163,7 +170,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 114 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 117 pruebas (incluye compilación real con TeX Live)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
 ```
@@ -216,6 +223,10 @@ vista previa de fórmulas en vivo.
   `\begin{}`). Si el cursor está dentro de una fórmula, aparece una pestaña
   flotante con su prerrender; se oculta al salir de la fórmula, abrir el menú o perder el foco del
   editor.
+- **Registro de compilación**: pulsa *Registro* en la cabecera del editor para desplegar el log
+  completo de la última compilación en un panel desplazable sobre el editor; se cierra con `×`,
+  con el mismo botón o con `Esc`, y *Copiar* guarda el registro completo en el portapapeles. Si el
+  log supera las 1200 líneas se muestran las últimas y *Copiar* sigue copiándolo entero.
 - **División de paneles**: arrastra la línea vertical entre el editor y la vista previa para
   cambiar el reparto de anchura; se mantiene entre 28 % y 72 % para que ambos paneles sigan siendo
   utilizables.
@@ -267,9 +278,10 @@ comprueba guardado, compilación, SyncTeX de ida y vuelta y rasterizado de fórm
 
 #### Flags de desarrollo
 
-`--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--formula` (coloca el
-cursor en una fórmula para la captura), `--complete` (abre el autocompletado al final del
-documento), `--menu`, `--templates`, `--positions` (abre el selector de posición del menú),
+`--shot <png>` (captura y sale), `--open <tex>`, `--compile`, `--outline`, `--log` (abre el
+registro de compilación), `--formula` (coloca el cursor en una fórmula para la captura),
+`--complete` (abre el autocompletado al final del documento), `--menu`, `--templates`,
+`--positions` (abre el selector de posición del menú),
 `--customize` (abre Personalización), `--themes` (abre la galería de temas), `--save-theme` (abre
 el formulario de guardar tema), `--colors` (abre los colores del tema),
 `--theme <paper|ink|manuscript|chalkboard|blueprint|cafe>`,
@@ -337,7 +349,10 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
 - **`latexmk` builds and build on save**: defaults to `latexmk -pdf` (pdflatex with UTF-8/T1),
   tested with Spanish text (accents, ñ, `¿¡`, angle quotes and Spanish `babel`). Switch to
   `latexmk -xelatex` or `latexmk -lualatex` from the menu. Saving a document with TeX Live
-  available rebuilds automatically and refreshes diagnostics and preview.
+  available rebuilds automatically and refreshes diagnostics and preview. The editor header's
+  *Log* button unfolds the raw transcript of the last build (or `latexmk` output when no `.log`
+  was produced), with its status, a *Copy* button and close via `×` or `Esc`; it also shows full
+  build errors even when no diagnostics could be parsed.
 - **Two-way SyncTeX**: with a saved, compiled document, the *SyncTeX* button in the preview header
   jumps to the page matching the caret line (forward search); clicking the preview page moves the
   caret to the matching source line (inverse search) and reveals it in the editor.
@@ -398,7 +413,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 114 tests (includes real TeX Live compilation)
+blood test                                   # 117 tests (includes real TeX Live compilation)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
 ```
@@ -447,6 +462,10 @@ Open `examples/articulo.tex` from the home view, or run
   while you type the name inside `\begin{}`). When the caret is
   inside a formula, a floating preview tab appears with its prerender; it hides when leaving the
   formula, opening the menu or blurring the editor.
+- **Build log**: press *Log* in the editor header to unfold the complete log of the last build in
+  a scrollable panel over the editor; close it with `×`, the same button or `Esc`, and *Copy*
+  places the full log on the clipboard. Logs longer than 1200 lines show their last lines while
+  *Copy* still copies the whole transcript.
 - **Pane divider**: drag the vertical line between the editor and the preview to change the width
   split; it stays between 28 % and 72 % so both panes remain usable.
 - **Preview**: `−` and `+` change zoom in 15 % steps (up to 400 %); past 100 % you can drag the page
@@ -494,9 +513,10 @@ saving, builds, two-way SyncTeX and formula rasterization.
 
 #### Development flags
 
-`--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--formula` (place the
-caret inside a formula for the capture), `--complete` (open autocomplete at the end of the
-document), `--menu`, `--templates`, `--positions` (open the menu position picker), `--customize`
+`--shot <png>` (capture and exit), `--open <tex>`, `--compile`, `--outline`, `--log` (open the
+build log dropdown), `--formula` (place the caret inside a formula for the capture), `--complete`
+(open autocomplete at the end of the document), `--menu`, `--templates`, `--positions` (open the
+menu position picker), `--customize`
 (open Customization), `--themes` (open the theme gallery), `--save-theme` (open the save-theme
 form), `--colors` (open Theme colors), `--theme <paper|ink|manuscript|chalkboard|blueprint|cafe>`,
 `--menu-pos <bottom|top|left>` (dock the menu on that edge), `--ink`, `--en`, `--fresh` (ignore

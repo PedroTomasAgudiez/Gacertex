@@ -179,6 +179,31 @@ pub fn count_warnings(ds: Vec<Diagnostic>) -> u64 {
     n
 }
 
+/// Maximum number of log rows rendered in the dropdown; the full log is still copied.
+pub const LOG_VIEW_LIMIT: u64 = 1200u64;
+
+/// Splits a raw compiler log into display rows (trailing spaces/CR removed, trailing blank lines
+/// dropped), keeping at most the last `LOG_VIEW_LIMIT` rows. Returns `(rows, truncated)`.
+pub fn log_display_lines(log: str) -> (Vec<str>, bool) {
+    let rows: Vec<str> = []
+    if log.len() == 0u64 { return (rows, false) }
+    for raw in log.split("\n") {
+        rows.push(raw.trim_end().clone())
+    }
+    while rows.len() > 0u64 && rows[rows.len() - 1u64].len() == 0u64 {
+        let _ = rows.pop() ?? ""
+    }
+    if rows.len() <= LOG_VIEW_LIMIT { return (rows, false) }
+    let start = rows.len() - LOG_VIEW_LIMIT
+    let out: Vec<str> = Vec.with_capacity(LOG_VIEW_LIMIT)
+    let i = start
+    while i < rows.len() {
+        out.push(rows[i].clone())
+        i += 1u64
+    }
+    (out, true)
+}
+
 test "file-line errors keep their line and join wrapped messages" {
     let log = "This is pdfTeX\n(./main.tex\n./main.tex:12: Undefined control se\nquence.\nl.12 \\foo\n                   {x}\nThe control sequence at the end of the top line\n)\n"
     let ds = parse_log(log)
@@ -214,6 +239,22 @@ test "warnings record input lines and overfull boxes" {
     assert ds[2].severity is .Warning && ds[2].line == 7u64
     assert ds[3].severity is .Warning && ds[3].line == 20u64
     assert count_warnings(ds) == 4u64 && count_errors(ds) == 0u64
+}
+
+test "log display lines drop trailing blanks, trim CR and cap long logs" {
+    let (rows, trunc) = log_display_lines("hola  \r\nmundo\n\n")
+    assert !trunc && rows.len() == 2u64
+    assert rows[0] == "hola" && rows[1] == "mundo"
+    let (empty, t2) = log_display_lines("")
+    assert empty.len() == 0u64 && !t2
+    let big = ""
+    for i in 0..(LOG_VIEW_LIMIT + 5u64) {
+        big.push("line ${i}\n")
+    }
+    let (tail, truncated) = log_display_lines(big)
+    assert truncated && tail.len() == LOG_VIEW_LIMIT
+    assert tail[0] == "line 5"
+    assert tail[LOG_VIEW_LIMIT - 1u64] == "line ${LOG_VIEW_LIMIT + 4u64}"
 }
 
 test "fatal banner is dropped but real errors survive" {

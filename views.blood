@@ -1039,8 +1039,9 @@ priv fn formula_overlay_pos(s: State, vw: f32, vh: f32) -> Option<(f32, f32)> {
         if s.outline.len() == 0u64 { 36.0 } else { std.num.min<f32>(170.0, s.outline.len().to_f32() * 30.0 + 8.0) + 2.0 }
     } else { 0.0 }
     let diag_h = if s.diagnostics.len() > 0u64 { 163.0 } else { 0.0 }
-    let scroll_top = 52.0 + outline_h
-    let scroll_h = pane_h - 52.0 - outline_h - diag_h
+    let log_h = if s.log_open { compile_log_height(s, vh) } else { 0.0 }
+    let scroll_top = 52.0 + log_h + outline_h
+    let scroll_h = pane_h - 52.0 - log_h - outline_h - diag_h
     if scroll_h < 60.0 { return .None }
     let start_top = scroll_top + 8.0 + s.formula.start_row.to_f32() * EDITOR_LINE_H - s.editor_scroll
     let end_bottom = scroll_top + 8.0 + (s.formula.end_row + 1u64).to_f32() * EDITOR_LINE_H - s.editor_scroll
@@ -1108,8 +1109,9 @@ priv fn completion_geom(s: State, vw: f32, vh: f32, count: u64) -> Option<Comple
         if s.outline.len() == 0u64 { 36.0 } else { std.num.min<f32>(170.0, s.outline.len().to_f32() * 30.0 + 8.0) + 2.0 }
     } else { 0.0 }
     let diag_h = if s.diagnostics.len() > 0u64 { 163.0 } else { 0.0 }
-    let scroll_top = 52.0 + outline_h
-    let scroll_h = pane_h - 52.0 - outline_h - diag_h
+    let log_h = if s.log_open { compile_log_height(s, vh) } else { 0.0 }
+    let scroll_top = 52.0 + log_h + outline_h
+    let scroll_h = pane_h - 52.0 - log_h - outline_h - diag_h
     if scroll_h < 60.0 { return .None }
     let w = std.num.min<f32>(380.0, std.num.max<f32>(180.0, pane_w - 32.0))
     let card_h = count.to_f32() * 28.0 + 8.0
@@ -1180,8 +1182,16 @@ priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
                 let ost = v.style(ui.Style { font: mono(10.5), color: .Some(och), hover_color: .Some(p.ink), pad: pad_xy(6.0, 4.0) })
                 v.text("outline_toggle", t(s.lang, .Outline), ost)
                 v.on_click(.ToggleOutline)
+                v.spacer("log_gap", .Fixed { pt: 12.0 }, .Fixed { pt: 1.0 })
+                let lch = if s.log_open { p.ink } else { p.muted }
+                let lst = v.style(ui.Style { font: mono(10.5), color: .Some(lch), hover_color: .Some(p.ink), pad: pad_xy(6.0, 4.0) })
+                v.text("log_toggle", t(s.lang, .CompileLogButton), lst)
+                v.on_click(.ToggleLog)
                 v.space()
                 v.text("ed_stats", stats_label(s), ink_style(mut v, mono(10.5), p.muted))
+            }
+            if s.log_open {
+                draw_compile_log(s, p, mut v)
             }
             if s.outline_open {
                 draw_outline(s, p, mut v)
@@ -1214,6 +1224,94 @@ priv fn draw_editor_pane(s: State, p: Palette, mut v: ui.View<Msg>) {
                     pad: ui.Insets { left: pos.x, top: pos.y, right: 0.0, bottom: 0.0 }
                 }) { mut v =>
                     draw_completion_popup(s, p, mut v, items, pos.w)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_compile_log(s: State, p: Palette, mut v: ui.View<Msg>) {
+    let vh = v.vp().h
+    let pane_w = (content_width(s, v.vp().w) - SPLIT_W) * s.split
+    let compact = pane_w < 420.0
+    let block_h = compile_log_height(s, vh)
+    let wrap_st = v.style(ui.Style {
+        pad: ui.Insets { left: PAGE_PAD, right: PAGE_PAD, top: 0.0, bottom: 10.0 }
+    })
+    v.col("compile_log_wrap", ui.Box { w: .Fill, h: .Fixed { pt: block_h }, gap: 0.0, style: wrap_st }) { mut v =>
+        let card_st = v.style(ui.Style {
+            bg: .Some(p.bg)
+            border_w: 1.0
+            border: .Some(p.hairline)
+            radius: 2.0
+            clip_children: true
+            overlay: true
+            blocks_input: true
+            shadow_blur: 16.0
+            shadow_dy: 4.0
+            shadow_alpha: 0.12
+        })
+        v.col("compile_log", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: card_st }) { mut v =>
+            v.row("log_head", ui.Box {
+                w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 0.0
+                style: v.style(ui.Style { pad: pad_xy(12.0, 0.0) })
+            }) { mut v =>
+                let title = if compact { t(s.lang, .CompileLogButton) } else { t(s.lang, .CompileLogTitle) }
+                v.text_box("log_title", title, ui.Sizing.Fill, ui.Sizing.Hug, ink_style(mut v, mono(10.5), p.ink))
+                let st = status_label(s)
+                if st != "" {
+                    v.spacer("stat_gap", .Fixed { pt: 10.0 }, .Fixed { pt: 1.0 })
+                    let st_col = if s.compile_status is .Failed { p.ink } else { p.muted }
+                    v.text("log_status", st, ink_style(mut v, mono(10.5), st_col))
+                }
+                v.spacer("copy_gap", .Fixed { pt: 10.0 }, .Fixed { pt: 1.0 })
+                let act_st = v.style(ui.Style {
+                    font: mono(10.5), color: .Some(p.muted), hover_color: .Some(p.ink), pad: pad_xy(7.0, 4.0)
+                })
+                v.text("log_copy", t(s.lang, .CompileLogCopy), act_st)
+                v.on_click(.CopyLog)
+                v.spacer("close_gap", .Fixed { pt: 4.0 }, .Fixed { pt: 1.0 })
+                let close_st = v.style(ui.Style {
+                    font: mono_face(13.0, F_MONO_SEMI), color: .Some(p.muted), hover_color: .Some(p.ink), pad: pad_xy(7.0, 3.0)
+                })
+                v.text("log_close", "×", close_st)
+                v.on_click(.ToggleLog)
+            }
+            v.rect("log_rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
+            if s.compile_log.trim().len() == 0u64 {
+                let msg = if s.compile_status is .Running { t(s.lang, .Compiling) } else { t(s.lang, .CompileLogEmpty) }
+                let empty_st = v.style(ui.Style {
+                    pad: ui.Insets { left: 12.0, top: 10.0, right: 12.0, bottom: 10.0 }
+                })
+                v.col("log_empty", ui.Box { w: .Fill, h: .Fill, align: .Start, style: empty_st }) { mut v =>
+                    v.text_box("msg", msg, ui.Sizing.Fill, ui.Sizing.Hug, ink_style(mut v, para(12.0, 18.0), p.muted))
+                }
+            } else {
+                let (lines, truncated) = log_display_lines(s.compile_log)
+                let scroll_st = v.style(ui.Style {
+                    pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0, bottom: 8.0 }
+                })
+                v.scroll("log_scroll", ui.Box { w: .Fill, h: .Fill, style: scroll_st }) { mut v =>
+                    v.col("log_rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                        if truncated {
+                            let hint_st = ink_style(mut v, mono(10.0), p.muted)
+                            v.row("log_trunc_row", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
+                                v.text_box("log_trunc", t(s.lang, .CompileLogTruncated), ui.Sizing.Fill, ui.Sizing.Hug, hint_st)
+                            }
+                        }
+                        let log_font = ui.Font { size_pt: 10.5, face: F_MONO, line_height: 15.0 }
+                        let line_st = ink_style(mut v, log_font, p.code_ink)
+                        for i in 0..lines.len() {
+                            let line = lines[i].clone()
+                            v.row_ix(i, ui.Box { w: .Fill, h: .Hug, align: .Start }) { mut v =>
+                                if line.len() == 0u64 {
+                                    v.spacer("blank", .Fill, .Fixed { pt: 15.0 })
+                                } else {
+                                    v.text_box("l", line, ui.Sizing.Fill, ui.Sizing.Hug, line_st)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

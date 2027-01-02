@@ -147,6 +147,22 @@ priv fn clip_msg(msg: str) -> str {
     msg[0u64..160u64].clone()
 }
 
+/// Compiler stdout/stderr joined, used as the build log when no `.log` file was produced.
+priv fn combined_output(out: Option<std.sys.Output>) -> str {
+    let buf = ""
+    match out {
+        .Some(o) => {
+            if o.stdout.len() > 0u64 { buf.push(o.stdout) }
+            if o.stderr.len() > 0u64 {
+                if buf.len() > 0u64 { buf.push("\n") }
+                buf.push(o.stderr)
+            }
+        }
+        .None => {}
+    }
+    buf
+}
+
 priv fn run_pdfinfo(tex_bin: str, pdf_path: str) -> u64 needs { std.sys.Fs, std.sys.Process } {
     let pdfinfo = join_path(tex_bin, "pdfinfo.exe")
     if !path_exists(pdfinfo) { return 0u64 }
@@ -165,7 +181,9 @@ pub fn compile_now(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Proces
     let tex_bin = s.tex_bin.clone()
     if tex_bin == "" {
         s.compile_status = .Failed
-        s.compile_note = t(s.lang, .ErrorNoEngine)
+        let no_engine = t(s.lang, .ErrorNoEngine)
+        s.compile_note = no_engine.clone()
+        s.compile_log = no_engine
         set_toast(mut s, t(s.lang, .ErrorNoEngine))
         return
     }
@@ -186,9 +204,16 @@ pub fn compile_now(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Proces
     let log_path = join_path(dir, "${stem}.log")
     let pdf_path = join_path(dir, "${stem}.pdf")
     let log_text: Option<str> = try { .Some(std.sys.Fs.read_text(log_path.clone())?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => Option.None }
-    s.diagnostics = match log_text {
-        .Some(raw) => parse_log(raw),
-        .None => [],
+    let raw_log = match log_text {
+        .Some(raw) => raw,
+        .None => "",
+    }
+    if raw_log.len() > 0u64 {
+        s.diagnostics = parse_log(raw_log);
+        s.compile_log = raw_log
+    } else {
+        s.diagnostics = []
+        s.compile_log = combined_output(out)
     }
     let pdf_ready = ok_exit && path_exists(pdf_path)
     s.preview.pdf_path = pdf_path.clone()
@@ -219,6 +244,9 @@ pub fn compile_now(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Proces
             s.compile_note = if note != "" { note } else { t(s.lang, .CompileFailed) }
         } else {
             s.compile_note = ""
+        }
+        if s.compile_log.trim().len() == 0u64 {
+            s.compile_log = s.compile_note.clone()
         }
     }
 }

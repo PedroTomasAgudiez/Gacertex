@@ -21,6 +21,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     let flag_en = false
     let flag_compile = false
     let flag_outline = false
+    let flag_log = false
     let flag_formula = false
     let flag_complete = false
     let hover_on = false
@@ -79,6 +80,8 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             flag_compile = true
         } else if a == "--outline" {
             flag_outline = true
+        } else if a == "--log" {
+            flag_log = true
         } else if a == "--formula" {
             flag_formula = true
         } else if a == "--complete" {
@@ -142,6 +145,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     if zoom_flag > 0.0 { state.preview.zoom = clamp_zoom(zoom_flag / 100.0) }
     if pan_flag > 0.0 { state.preview.pan_x = pan_flag }
     if flag_outline { state.outline_open = true }
+    if flag_log && state.screen is .Edit { state.log_open = true }
     if flag_formula && state.screen is .Edit {
         if demo_formula_caret(state.doc.textdoc.text()) is .Some(off) {
             state.editor.selection = ui.doc.Selection { anchor: off, caret: off }
@@ -189,6 +193,7 @@ priv fn run_app() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
             state.want_compile = false
             state.compile_status = .Running
             state.compile_note = ""
+            state.compile_log = ""
             scene.invalidate()
             let k0 = scene.step_host_with(state, mut sh, app_draw)
             if !(k0 is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, k0, true) }

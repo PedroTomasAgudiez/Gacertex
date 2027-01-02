@@ -195,6 +195,8 @@ pub enum Msg {
     EditorKey { key: ui.KeyIn, mods: ui.Mods }
     AcceptCompletion(u64)
     ToggleOutline
+    ToggleLog
+    CopyLog
     OpenOutline(u64)
     FocusEditor
     // Preview + SyncTeX
@@ -243,6 +245,9 @@ pub struct State {
     pub diagnostics: Vec<Diagnostic> = []
     pub compile_status: CompileStatus = .Never
     pub compile_note: str = ""
+    /// Raw transcript of the latest latexmk run (also shown in the collapsible log dropdown).
+    pub compile_log: str = ""
+    pub log_open: bool = false
     pub sheet_open: bool = false
     pub sheet_view: SheetView = .Menu
     /// Edge the menu sheet docks to: bottom (default), top or left sidebar.
@@ -423,6 +428,15 @@ pub fn content_height(s: State, vh: f32) -> f32 {
     std.num.max<f32>(120.0, vh - menu_top_rail(s))
 }
 
+/// Height of the collapsible build-log dropdown inside the editor pane, including its bottom gap.
+pub fn compile_log_height(s: State, vh: f32) -> f32 {
+    let pane_h = content_height(s, vh) - (HEADER_H + 1.0) - menu_bottom_gap(s)
+    let frac = pane_h * (if s.diagnostics.len() > 0u64 { 0.28 } else { 0.34 })
+    let wanted = if frac < 140.0 { 140.0 } else if frac > 240.0 { 240.0 } else { frac }
+    let cap = pane_h - 170.0
+    if cap < 100.0 { 100.0 } else if wanted > cap { cap } else { wanted }
+}
+
 /// Usable width of the preview page area for a logical window width `vw` (grid column minus
 /// scroll padding).
 pub fn preview_avail_width(vw: f32, split: f32) -> f32 {
@@ -506,6 +520,8 @@ pub fn install_doc(mut s: State, move path: Option<str>, move name: str, move te
     s.diagnostics = []
     s.compile_status = .Never
     s.compile_note = ""
+    s.compile_log = ""
+    s.log_open = false
     s.screen = .Edit
     s.sheet_open = false
     s.sheet_view = .Menu
@@ -1580,9 +1596,13 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
             }
         }
         .MenuClose => {
-            if s.sheet_open && s.sheet_view is .ThemeColors { s.want_prefs_save = true }
-            s.sheet_open = false
-            s.sheet_view = .Menu
+            if s.sheet_open {
+                if s.sheet_view is .ThemeColors { s.want_prefs_save = true }
+                s.sheet_open = false
+                s.sheet_view = .Menu
+            } else if s.log_open {
+                s.log_open = false
+            }
         }
         .Menu(action) => {
             match action {
@@ -1703,6 +1723,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
                 set_toast(mut s, t(s.lang, .DiscardHint))
             } else if s.screen == .Edit {
                 s.screen = .Home
+                s.log_open = false
                 s.home_reveal = 0u64
                 s.want_thumbs = true
                 schedule_home_reveal(s, mut cmds)
@@ -1933,6 +1954,13 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
         }
         .AcceptCompletion(i) => accept_completion(mut s, i),
         .ToggleOutline => s.outline_open = !s.outline_open,
+        .ToggleLog => s.log_open = !s.log_open,
+        .CopyLog => {
+            if s.compile_log.len() > 0u64 {
+                s.clip_write = .Some(s.compile_log.clone())
+                set_toast(mut s, t(s.lang, .CompileLogCopied))
+            }
+        }
         .OpenOutline(i) => {
             if i < s.outline.len() {
                 let line = s.outline[i].line
@@ -2338,6 +2366,37 @@ test "theme, language and engine cycle through app_on" {
     assert s.lang == .En
     let _ = app_on(mut s, Msg.CycleEngine, ui.Cmds.new<Msg>())
     assert s.engine == .LatexmkXelatex
+}
+
+test "compile log dropdown toggles, copies and resets with the document" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    s.compile_log = "line one\nline two\n"
+    let h_closed = compile_log_height(s, 760.0)
+    assert h_closed > 140.0 && h_closed < 240.0
+    s.diagnostics = [Diagnostic { severity: .Error, line: 1u64, message: "fallo" }]
+    assert compile_log_height(s, 760.0) <= h_closed
+    let _ = app_on(mut s, Msg.ToggleLog, ui.Cmds.new<Msg>())
+    assert s.log_open
+    let _ = app_on(mut s, Msg.CopyLog, ui.Cmds.new<Msg>())
+    let .Some(clip) = s.clip_write else { assert false; return }
+    assert clip == "line one\nline two\n"
+    assert s.toast == t(s.lang, .CompileLogCopied)
+    // Escape / MenuClose dismisses the log when no menu sheet is open.
+    let _ = app_on(mut s, Msg.MenuClose, ui.Cmds.new<Msg>())
+    assert !s.log_open
+    // Copying an empty log does nothing.
+    s.compile_log = ""
+    s.clip_write = .None
+    s.toast = ""
+    let _ = app_on(mut s, Msg.CopyLog, ui.Cmds.new<Msg>())
+    assert s.clip_write is .None && s.toast == ""
+    // Installing a document clears previous logs and closes the dropdown.
+    s.compile_log = "old log"
+    s.log_open = true
+    s.compile_status = .Failed
+    install_doc(mut s, .None, "Sin título", "hola")
+    assert !s.log_open && s.compile_log == "" && s.compile_status is .Never
 }
 
 test "dirty document refuses new and open with a toast" {

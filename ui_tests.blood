@@ -409,6 +409,56 @@ test "stale syntax tokens never slice inside multibyte characters" {
     assert s.doc.textdoc.text() == r"^2$x$ ñ"
 }
 
+test "build log dropdown opens from the editor header, copies and closes" {
+    let .Some(s) = new_state("") else { assert false; return }
+    install_doc(mut s, .None, "Sin título", "hola")
+    s.win_w = 1180.0
+    s.compile_status = .Ok
+    s.compile_log = "This is pdfTeX\nOutput written on doc.pdf\n"
+    let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let head = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("editor_body").child("ed_head")
+    let toggle = head.child("log_toggle")
+    w.input_with(mut s, .Activate { id: toggle }, app_draw, app_on)
+    assert s.log_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    let wrap = ui.key("root").child("main").child("edit").child("panes").child("editor_pane")
+        .child("editor_body").child("compile_log_wrap")
+    let panel = wrap.child("compile_log")
+    let pr = w.rect_of(panel) ?? ui.Rect.zero()
+    assert pr.w > 200.0 && pr.h > 100.0
+    let wr = w.rect_of(wrap) ?? ui.Rect.zero()
+    assert wr.h > compile_log_height(s, 760.0) - 2.0 && wr.h < compile_log_height(s, 760.0) + 2.0
+    assert w.rect_of(panel.child("log_scroll").child("log_rows")) is .Some(_)
+    // Copy button writes the raw log to the clipboard and shows a toast.
+    let copy = panel.child("log_head").child("log_copy")
+    w.input_with(mut s, .Activate { id: copy }, app_draw, app_on)
+    let .Some(clip) = s.clip_write else { assert false; return }
+    assert clip == "This is pdfTeX\nOutput written on doc.pdf\n"
+    assert s.toast == t(s.lang, .CompileLogCopied)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    // The × chip closes the dropdown, and Esc closes it too.
+    let close = panel.child("log_head").child("log_close")
+    w.input_with(mut s, .Activate { id: close }, app_draw, app_on)
+    assert !s.log_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    w.input_with(mut s, .Activate { id: toggle }, app_draw, app_on)
+    assert s.log_open
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    w.input_with(mut s, .Key { key: ui.KeyIn.Escape, mods: ui.Mods {} }, app_draw, app_on)
+    assert !s.log_open
+    // Empty log shows the hint instead of rows.
+    s.compile_log = ""
+    s.compile_status = .Never
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    w.input_with(mut s, .Activate { id: toggle }, app_draw, app_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, app_draw)
+    assert w.rect_of(panel.child("log_empty")) is .Some(_)
+}
+
 test "Ctrl+Enter on an unsaved document routes to Compile and requests save" {
     let .Some(s) = new_state("") else { assert false; return }
     let w = ui.Scene.open<Msg>(512u64, 1180.0, 760.0)
