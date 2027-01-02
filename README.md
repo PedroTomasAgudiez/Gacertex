@@ -41,6 +41,10 @@ webview.
   fórmula, prioriza comandos matemáticos como `\frac`, `\sqrt`, `\sum` o `\int`. `↑`/`↓` mueven la
   selección, `Tab` o `Enter` aceptan, `Esc` cierra y un clic en una fila también la acepta. Algunos
   comandos insertan llaves con el cursor dentro, como `\begin{}`, `\frac{}{}` o `\sqrt{}`.
+- **Cierre automático de entornos**: al completar `\begin{entorno}` se añade `\end{entorno}` en la
+  línea siguiente con la misma sangría. Con el snippet `\begin{}`, el `\end{...}` se crea y
+  actualiza mientras escribes el nombre dentro de las llaves, y se elimina si borras el nombre. Si
+  ya existe un `\end{entorno}` sin emparejar más adelante, no se duplica.
 - **Vista previa de fórmulas en vivo**: mientras editas dentro de una fórmula LaTeX (`$…$`,
   `$$…$$`, `\(…\)`, `\[…\]` o entornos como `equation`, `align`, `gather`, `multline`,
   `eqnarray` o `displaymath`) aparece una pestaña flotante junto a la fórmula con un prerrender de
@@ -159,7 +163,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 111 pruebas (incluye compilación real con TeX Live)
+blood test                                   # 113 pruebas (incluye compilación real con TeX Live)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # o: blood run gacertex.main
 ```
@@ -207,7 +211,9 @@ vista previa de fórmulas en vivo.
   editor coloca el cursor y arrastrar selecciona texto. Al escribir o saltar a una línea, el
   editor se desplaza para mantener visible el cursor. Escribir `$`, `$$`, `\(` o `\[` completa el
   cierre automáticamente. Escribir `\` abre el autocompletado de comandos; `Tab`/`Enter` aceptan la
-  sugerencia y `Esc` lo cierra. Si el cursor está dentro de una fórmula, aparece una pestaña
+  sugerencia y `Esc` lo cierra. Al escribir `\begin{entorno}` se añade automáticamente
+  `\end{entorno}` en la línea siguiente (o se actualiza mientras escribes el nombre dentro de
+  `\begin{}`). Si el cursor está dentro de una fórmula, aparece una pestaña
   flotante con su prerrender; se oculta al salir de la fórmula, abrir el menú o perder el foco del
   editor.
 - **División de paneles**: arrastra la línea vertical entre el editor y la vista previa para
@@ -305,6 +311,10 @@ with Direct3D 12 and DirectWrite (`pkg/ui`); there is no Electron or webview.
   `\frac`, `\sqrt`, `\sum` or `\int`. `↑`/`↓` move the selection, `Tab` or `Enter` accept, `Esc`
   closes, and clicking a row also accepts. Some commands insert braces with the caret inside, such
   as `\begin{}`, `\frac{}{}` or `\sqrt{}`.
+- **Automatic environment closing**: completing `\begin{environment}` appends
+  `\end{environment}` on the next line with the same indentation. With the `\begin{}` snippet the
+  `\end{...}` is created and updated as you type the name inside the braces, and removed if you
+  erase it. If an unmatched `\end{environment}` already follows later, it is not duplicated.
 - **LaTeX code editor with syntax highlighting**: line numbers, highlighting for commands,
   braces, math and comments, soft wrap, mouse selection, clipboard (`Ctrl+C`/`X`/`V`/`A`) and
   undo/redo (`Ctrl+Z`/`Ctrl+Y`). Typing `$`, `$$`, `\(` or `\[` automatically inserts the matching
@@ -388,7 +398,7 @@ git clone https://github.com/PedroTomasAgudiez/Gacertex.git
 cd Gacertex
 
 blood check
-blood test                                   # 111 tests (includes real TeX Live compilation)
+blood test                                   # 113 tests (includes real TeX Live compilation)
 blood build gacertex.main -o build\gacertex.exe
 .\build\gacertex.exe                         # or: blood run gacertex.main
 ```
@@ -432,7 +442,9 @@ Open `examples/articulo.tex` from the home view, or run
 - **Editor**: the *Outline* button toggles the section outline; clicking in the editor places the
   caret and dragging selects text. Typing or jumping to a line scrolls the editor to keep the
   caret visible. Typing `$`, `$$`, `\(` or `\[` auto-closes the math delimiter. Typing `\` opens
-  command autocomplete; `Tab`/`Enter` accept the suggestion and `Esc` closes it. When the caret is
+  command autocomplete; `Tab`/`Enter` accept the suggestion and `Esc` closes it. Typing
+  `\begin{environment}` automatically adds `\end{environment}` on the next line (or updates it
+  while you type the name inside `\begin{}`). When the caret is
   inside a formula, a floating preview tab appears with its prerender; it hides when leaving the
   formula, opening the menu or blurring the editor.
 - **Pane divider**: drag the vertical line between the editor and the preview to change the width

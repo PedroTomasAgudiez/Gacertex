@@ -697,6 +697,192 @@ pub fn editor_type_text(mut s: State, move raw: str) {
     let _ = editor_replace(mut s, move raw)
 }
 
+@derive(Copy) priv struct AutoEndRange {
+    name_start: u64
+    name_end: u64
+    block_end: u64
+}
+
+priv struct EnvAtClose {
+    bs: u64
+    close: u64
+    name: str
+}
+
+priv fn env_name_byte(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8) || b == 42u8 || b == 64u8 || b == 45u8 || b == 95u8 || b == 58u8
+}
+
+priv fn bytes_match(text: str, at: u64, needle: str) -> bool {
+    let m = needle.len()
+    if at > text.len() || m > text.len() - at { return false }
+    let i: u64 = 0
+    while i < m {
+        if text.byte(at + i) != needle.byte(i) { return false }
+        i += 1u64
+    }
+    true
+}
+
+priv fn backslash_command_at(text: str, at: u64) -> bool {
+    if at >= text.len() || text.byte(at) != 92u8 { return false }
+    let k = at
+    while k > 0u64 && text.byte(k - 1u64) == 92u8 { k -= 1u64 }
+    ((at - k + 1u64) % 2u64) == 1u64
+}
+
+/// True when `at` lies after an unescaped `%` on its line.
+priv fn line_comment_at(text: str, at: u64) -> bool {
+    let start = line_home(text, at)
+    let i = start
+    while i < at {
+        if text.byte(i) == 37u8 {
+            let k = i
+            while k > start && text.byte(k - 1u64) == 92u8 { k -= 1u64 }
+            if ((i - k) % 2u64) == 0u64 { return true }
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Recognizes `\begin{name}` when `close` is the offset of its closing `}`.
+priv fn env_at_close(text: str, close: u64) -> Option<EnvAtClose> {
+    let n = text.len()
+    if close >= n || text.byte(close) != 125u8 { return .None }
+    let i = close
+    while i > 0u64 && env_name_byte(text.byte(i - 1u64)) { i -= 1u64 }
+    let prefix = r"\begin{"
+    let plen = prefix.len()
+    if i < plen || !bytes_match(text, i - plen, prefix) { return .None }
+    let bs = i - plen
+    if !backslash_command_at(text, bs) || line_comment_at(text, bs) { return .None }
+    .Some(EnvAtClose { bs, close, name: text[i..close].clone() })
+}
+
+priv fn env_around_caret(text: str, caret: u64) -> Option<EnvAtClose> {
+    let n = text.len()
+    if caret > 0u64 && caret <= n && text.byte(caret - 1u64) == 125u8 {
+        if env_at_close(text, caret - 1u64) is .Some(e) { return .Some(e) }
+    }
+    if caret < n && text.byte(caret) == 125u8 {
+        if env_at_close(text, caret) is .Some(e) { return .Some(e) }
+    }
+    .None
+}
+
+priv fn env_line_indent(text: str, at: u64) -> str {
+    let ls = line_home(text, at)
+    let n = text.len()
+    let i = ls
+    while i < n && (text.byte(i) == 32u8 || text.byte(i) == 9u8) { i += 1u64 }
+    text[ls..i].clone()
+}
+
+/// Detects the `\n<indent>\end{...}` block immediately after a `\begin{...}` closing brace.
+priv fn auto_end_after(text: str, after_brace: u64, indent: str) -> Option<AutoEndRange> {
+    let n = text.len()
+    if after_brace >= n || text.byte(after_brace) != 10u8 { return .None }
+    let p = after_brace + 1u64
+    if !bytes_match(text, p, indent) { return .None }
+    let q = p + indent.len()
+    let prefix = r"\end{"
+    if !bytes_match(text, q, prefix) { return .None }
+    let ns = q + prefix.len()
+    let ne = ns
+    while ne < n && text.byte(ne) != 125u8 && text.byte(ne) != 10u8 && text.byte(ne) != 13u8 { ne += 1u64 }
+    if ne >= n || text.byte(ne) != 125u8 || ne == ns { return .None }
+    .Some(AutoEndRange { name_start: ns, name_end: ne, block_end: ne + 1u64 })
+}
+
+/// Whether an unmatched `\end{name}` already follows `from`, respecting nested same-name envs.
+priv fn has_unmatched_end(text: str, from: u64, name: str) -> bool {
+    let begin_needle = "\\begin{${name}}"
+    let end_needle = "\\end{${name}}"
+    let n = text.len()
+    let i = std.num.min<u64>(from, n)
+    let depth: u64 = 0u64
+    while i < n {
+        let b = text.byte(i)
+        if b == 37u8 {
+            i = line_end(text, i)
+            continue
+        }
+        if b == 92u8 && backslash_command_at(text, i) {
+            if bytes_match(text, i, begin_needle) {
+                depth += 1u64
+                i += begin_needle.len()
+                continue
+            }
+            if bytes_match(text, i, end_needle) {
+                if depth == 0u64 { return true }
+                depth -= 1u64
+                i += end_needle.len()
+                continue
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Keeps `\end{...}` in sync with a `\begin{...}` environment while its name is typed inside
+/// the braces (auto-complete `\begin{}` snippet) or right after the closing `}` is typed.
+priv fn sync_begin_end(mut s: State) {
+    if !ui.doc.Selection.is_empty(s.editor.selection) { return }
+    let caret = s.editor.selection.caret
+    let n = { let text = s.doc.textdoc.text(); text.len() }
+    if caret > n { return }
+    let env = {
+        let text = s.doc.textdoc.text()
+        env_around_caret(text, caret)
+    }
+    let .Some(e) = env else { return }
+    let after_brace = e.close + 1u64
+    let indent = {
+        let text = s.doc.textdoc.text()
+        env_line_indent(text, e.bs)
+    }
+    let auto = {
+        let text = s.doc.textdoc.text()
+        auto_end_after(text, after_brace, indent)
+    }
+    if e.name.len() == 0u64 {
+        if auto is .Some(a) {
+            s.editor.selection = ui.doc.Selection { anchor: after_brace, caret: a.block_end }
+            let _ = editor_replace(mut s, "")
+            s.editor.selection = ui.doc.Selection { anchor: caret, caret }
+            s.reveal_caret = true
+        }
+        return
+    }
+    if auto is .Some(a) {
+        let same = {
+            let text = s.doc.textdoc.text()
+            text[a.name_start..a.name_end] == e.name
+        }
+        if !same {
+            s.editor.selection = ui.doc.Selection { anchor: a.name_start, caret: a.name_end }
+            let _ = editor_replace(mut s, e.name.clone())
+            s.editor.selection = ui.doc.Selection { anchor: caret, caret }
+            s.reveal_caret = true
+        }
+        return
+    }
+    let exists = {
+        let text = s.doc.textdoc.text()
+        has_unmatched_end(text, after_brace, e.name)
+    }
+    if exists { return }
+    let insert = "\n${indent}\\end{${e.name}}"
+    s.editor.selection = ui.doc.Selection { anchor: after_brace, caret: after_brace }
+    if editor_replace(mut s, move insert) {
+        s.editor.selection = ui.doc.Selection { anchor: caret, caret }
+        s.reveal_caret = true
+    }
+}
+
 fn editor_history(mut s: State, redo: bool) -> bool {
     let rev = s.doc.textdoc.rev()
     let res = if redo { s.doc.textdoc.apply(rev, .Redo) } else { s.doc.textdoc.apply(rev, .Undo) }
@@ -839,6 +1025,7 @@ fn ed_handle_key(mut s: State, key: ui.KeyIn, mods: ui.Mods) {
     match key {
         .Char { ch } => {
             editor_type_text(mut s, std.text.from_scalar(ch))
+            sync_begin_end(mut s)
             update_completion_after_edit(mut s)
         }
         .Space => {
@@ -856,11 +1043,13 @@ fn ed_handle_key(mut s: State, key: ui.KeyIn, mods: ui.Mods) {
         .Backspace => {
             s.completion.suppress_start = 18446744073709551615u64
             ed_delete(mut s, false)
+            sync_begin_end(mut s)
             update_completion_after_edit(mut s)
         }
         .Delete => {
             s.completion.suppress_start = 18446744073709551615u64
             ed_delete(mut s, true)
+            sync_begin_end(mut s)
             update_completion_after_edit(mut s)
         }
         .Left => {
@@ -1683,6 +1872,7 @@ pub fn app_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
         .EditorText(text) => {
             editor_type_text(mut s, move text)
             s.editor.focused = true
+            sync_begin_end(mut s)
             update_completion_after_edit(mut s)
         }
         .EditorKey { key, mods } => {
@@ -2231,6 +2421,71 @@ test "completion inserts snippets and keeps caret offset inside braces" {
     let _ = app_on(mut t, Msg.AcceptCompletion(0u64), ui.Cmds.new<Msg>())
     assert t.doc.textdoc.text() == r"$\frac{}{}$"
     assert t.editor.selection.caret == 7u64
+}
+
+test "closing a begin environment inserts the matching end and respects existing ends" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    for ch in [92u32, 98u32, 101u32, 103u32, 105u32, 110u32, 123u32, 102u32, 111u32, 111u32, 125u32] {
+        test_type_char(mut s, ch)
+    }
+    assert s.doc.textdoc.text() == "\\begin{foo}\n\\end{foo}"
+    assert s.editor.selection.caret == 11u64
+    // An existing matching \end{foo} later in the document is not duplicated.
+    let .Some(a) = new_state("fin\n\\end{foo}") else { assert false; return }
+    a.screen = .Edit
+    a.editor.selection = ui.doc.Selection { anchor: 0u64, caret: 0u64 }
+    for ch in [92u32, 98u32, 101u32, 103u32, 105u32, 110u32, 123u32, 102u32, 111u32, 111u32, 125u32] {
+        test_type_char(mut a, ch)
+    }
+    assert a.doc.textdoc.text() == "\\begin{foo}fin\n\\end{foo}"
+    assert a.editor.selection.caret == 11u64
+    // Indented begin lines align the inserted end with the same leading whitespace.
+    let .Some(b) = new_state("  ") else { assert false; return }
+    b.screen = .Edit
+    b.editor.selection = ui.doc.Selection { anchor: 2u64, caret: 2u64 }
+    for ch in [92u32, 98u32, 101u32, 103u32, 105u32, 110u32, 123u32, 98u32, 97u32, 114u32, 125u32] {
+        test_type_char(mut b, ch)
+    }
+    assert b.doc.textdoc.text() == "  \\begin{bar}\n  \\end{bar}"
+    assert b.editor.selection.caret == 13u64
+}
+
+test "begin snippet mirrors the environment name in the inserted end while typing" {
+    let .Some(s) = new_state("") else { assert false; return }
+    s.screen = .Edit
+    test_type_char(mut s, 92u32)
+    test_type_char(mut s, 98u32)
+    test_type_char(mut s, 101u32)
+    test_type_char(mut s, 103u32)
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Tab, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == r"\begin{}"
+    assert s.editor.selection.caret == 7u64
+    test_type_char(mut s, 101u32)
+    assert s.doc.textdoc.text() == "\\begin{e}\n\\end{e}"
+    assert s.editor.selection.caret == 8u64
+    test_type_char(mut s, 113u32)
+    assert s.doc.textdoc.text() == "\\begin{eq}\n\\end{eq}"
+    assert s.editor.selection.caret == 9u64
+    test_type_char(mut s, 117u32)
+    test_type_char(mut s, 97u32)
+    test_type_char(mut s, 116u32)
+    test_type_char(mut s, 105u32)
+    test_type_char(mut s, 111u32)
+    test_type_char(mut s, 110u32)
+    assert s.doc.textdoc.text() == "\\begin{equation}\n\\end{equation}"
+    assert s.editor.selection.caret == 15u64
+    let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Backspace, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    assert s.doc.textdoc.text() == "\\begin{equatio}\n\\end{equatio}"
+    // Deleting the whole name also removes the generated end; typing again recreates it.
+    for _ in 0..7u64 {
+        let _ = app_on(mut s, Msg.EditorKey { key: ui.KeyIn.Backspace, mods: ui.Mods {} }, ui.Cmds.new<Msg>())
+    }
+    assert s.doc.textdoc.text() == r"\begin{}"
+    assert s.editor.selection.caret == 7u64
+    test_type_char(mut s, 120u32)
+    assert s.doc.textdoc.text() == "\\begin{x}\n\\end{x}"
+    assert s.editor.selection.caret == 8u64
 }
 
 test "typing dollar auto-closes inline math and skips its closing dollar" {
